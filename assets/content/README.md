@@ -1,0 +1,70 @@
+# Eigene Content-Sets anlegen
+
+Du kannst ein neues Set anlegen, **ohne irgendetwas in Godot oder im Code zu
+berühren** - einfach eine neue `.json`-Datei in diesen Ordner legen.
+
+## Schnellstart
+
+1. Kopiere [`beispiel.json`](beispiel.json) und gib der Kopie einen neuen
+   Dateinamen, z. B. `weihnachten.json`.
+2. Passe `id` und `name` an (die `id` muss im ganzen Ordner eindeutig sein).
+3. Ersetze die `groups` durch deine eigenen Gruppen.
+4. Starte das Spiel (bzw. lass es neu starten) - jede `.json`-Datei in
+   diesem Ordner wird automatisch eingelesen.
+
+Beim Start wird jede Datei geprüft; eine fehlerhafte Datei wird übersprungen
+(mit einer Warnung), ohne die anderen Sets zu beeinträchtigen.
+
+## Aufbau einer Set-Datei
+
+```json
+{
+  "id": "weihnachten",
+  "name": "Weihnachten",
+  "roles": [
+    { "id": "image_1", "content_type": "image", "label": "Bild" },
+    { "id": "text_de", "content_type": "text", "label": "Text (Deutsch)" }
+  ],
+  "groups": [
+    {
+      "id": "weihnachtsbaum",
+      "name": "Weihnachtsbaum",
+      "members": {
+        "image_1": "res://assets/graphics/content/weihnachten/baum.png",
+        "text_de": "Weihnachtsbaum"
+      }
+    }
+  ]
+}
+```
+
+* **`roles`** - die "Rollen", die jede Gruppe ausfüllt. Jede Rolle hat einen
+  `content_type` (`"image"` oder `"text"`) und ein `label` (nur für eine
+  spätere Auswahl-Oberfläche, aktuell nicht sichtbar). Eine Partie braucht
+  mindestens eine Bild- und eine Text-Rolle - lege also pro Set mindestens
+  zwei Rollen an, eine von jedem Typ.
+* **`groups`** - die inhaltlich zusammengehörigen "Dinge" (z. B. ein Tier,
+  ein Weihnachtssymbol, ...). `id` muss innerhalb des Sets eindeutig sein,
+  `name` ist nur zur Orientierung beim Bearbeiten.
+* **`members`** - für **jede** in `roles` definierte Rolle muss hier ein
+  Eintrag stehen, mit dem gleichen `id`-Wert als Schlüssel:
+  * bei `content_type: "image"`: ein Bildpfad, z. B.
+    `"res://assets/graphics/content/weihnachten/baum.png"` - lege die
+    Bilddatei einfach unter `assets/graphics/content/<dein-set>/` ab und
+    verweise von dort aus darauf.
+  * bei `content_type: "text"`: der Text selbst, z. B. `"Weihnachtsbaum"`.
+
+Wie viele Gruppen ein Set hat und wie viele Rollen aktiv sind, bestimmt
+später in der Lobby der Host - du musst beim Anlegen des Sets also nicht an
+eine bestimmte Rastergröße denken. Wichtig ist nur: **jede Gruppe braucht
+für jede Rolle einen Eintrag**, auch wenn nicht jede Rolle in jeder Partie
+am Ende genutzt wird.
+
+## Noch ohne echte Bilder?
+
+Solange du noch keine Bilddateien hast, kannst du bei `content_type:
+"image"` auch einfach ein Emoji oder ein kurzes Platzhalter-Wort als Text
+eintragen (wie im Beispiel) - das Spiel zeigt aktuell (Phase 3) ohnehin nur
+Text an, echte Bild-Darstellung kommt erst in einer späteren Phase. Du
+kannst die Platzhalter dann jederzeit später durch echte Bildpfade
+ersetzen, ohne sonst etwas an der Datei zu ändern.

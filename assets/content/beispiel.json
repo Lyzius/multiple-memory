@@ -1,0 +1,30 @@
+{
+  "id": "beispiel",
+  "name": "Beispiel-Tiere",
+  "roles": [
+    { "id": "image_1", "content_type": "image", "label": "Bild" },
+    { "id": "text_de", "content_type": "text", "label": "Text (Deutsch)" }
+  ],
+  "groups": [
+    {
+      "id": "hund",
+      "name": "Hund",
+      "members": { "image_1": "🐶", "text_de": "Hund" }
+    },
+    {
+      "id": "katze",
+      "name": "Katze",
+      "members": { "image_1": "🐱", "text_de": "Katze" }
+    },
+    {
+      "id": "vogel",
+      "name": "Vogel",
+      "members": { "image_1": "🐦", "text_de": "Vogel" }
+    },
+    {
+      "id": "fisch",
+      "name": "Fisch",
+      "members": { "image_1": "🐠", "text_de": "Fisch" }
+    }
+  ]
+}

@@ -82,6 +82,18 @@ Der Host wählt in der Lobby:
 eine Bild- und eine Text-Rolle müssen aktiv sein) und baut daraus die
 tatsächlichen `Card`-Instanzen.
 
+## Content-Autorenformat (`game/memory/content_loader.gd`)
+
+`ContentLoader.load_all()` liest jede `assets/content/*.json`-Datei ein und
+baut daraus `ContentSet`-Instanzen - die Datei-Struktur ist exakt
+`ContentSet.to_dict()`/`from_dict()`. Das ist bewusst die einzige
+"Content-Pipeline" für das MVP: feste, projektgebündelte Sets (wie in der
+Analysephase festgelegt), aber in einem Format, das ohne Code- oder
+Editor-Kenntnisse bearbeitet werden kann. Siehe
+[assets/content/README.md](assets/content/README.md) für die Anleitung.
+Eine fehlerhafte Datei wird einzeln übersprungen (mit Warnung), nicht die
+ganze Content-Bibliothek verworfen.
+
 ## Actions (`game/memory/actions/`)
 
 Nur eine spielinterne Action: `FlipCardAction(player_id, position)`.
@@ -147,11 +159,27 @@ reicht für die Regelmenge. Ausführung komplett headless über
   insbesondere der Teiltreffer-bei-Gruppengröße-3-Fall
 * `tests/rules/test_scoring.gd` - Punktezählung, Spielende, Gleichstand
 * `tests/rules/test_serialization.gd` - `to_dict()`/`from_dict()`-Rundtrip
+* `tests/rules/test_content_loader.gd` - JSON-Schema-Validierung, defekte
+  Dateien werden einzeln übersprungen
 * `tests/test_helpers.gd` - feste, kleine Test-Content-Sets (unabhängig von
-  den späteren echten, projektseitig gebündelten Content-Sets)
+  den echten, projektseitig gebündelten Sets unter `assets/content/`)
+* `tests/integration/main_local_smoke_test.gd` - echter Smoke-Test, der
+  `client/scenes/main.tscn` tatsächlich instanziiert und einen Klick
+  simuliert (kein Mocking) - eigener `SceneTree`-Einstiegspunkt wie bei
+  Color Party. Wichtige Lektion dabei: `_ready()` feuert in diesem
+  bare-`SceneTree`-`--script`-Kontext erst nach einem abgewarteten
+  `process_frame`, nicht synchron bei `add_child()`.
+
+## Client (`client/`, Phase 3 - minimal, ohne Animation)
+
+`client/local/local_game_controller.gd` treibt `Rules` direkt an (kein
+Netzwerk) - exakt derselbe Code-Pfad, den später auch der Server nutzt.
+`client/board/board_view.gd` + `client/scenes/card_view.tscn` rendern das
+Raster und wandeln Klicks in `FlipCardAction`s um. `client/main.gd` ist die
+einzige Stelle, die Events auf Board-Updates abbildet.
 
 ## Noch nicht implementiert
 
-Client (Rendering/UI/Input/Animation), Server (Rooms, WebSocket-Protokoll),
-Lobby, lokaler Spielmodus-Controller, echte Content-Assets. Siehe README
-"Projektstatus" für die geplante Reihenfolge.
+Server (Rooms, WebSocket-Protokoll), Lobby/Set-Auswahl durch den Host,
+Online-Multiplayer, Animationen, echte Bild-Assets, Windows-/Web-Export.
+Siehe README "Projektstatus" für die geplante Reihenfolge.

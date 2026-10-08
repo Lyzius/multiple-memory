@@ -9,6 +9,7 @@ func _initialize() -> void:
 	framework.run_suite("TurnFlow", preload("res://tests/rules/test_turn_flow.gd").new())
 	framework.run_suite("Scoring", preload("res://tests/rules/test_scoring.gd").new())
 	framework.run_suite("Serialization", preload("res://tests/rules/test_serialization.gd").new())
+	framework.run_suite("ContentLoader", preload("res://tests/rules/test_content_loader.gd").new())
 
 	var success: bool = framework.report()
 	quit(0 if success else 1)

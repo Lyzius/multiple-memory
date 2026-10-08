@@ -20,10 +20,17 @@ func _ready() -> void:
 	_start_new_game()
 
 func _start_new_game() -> void:
-	var set := SampleContent.build()
-	var error := _controller.start_game(set, ["image_1", "text_de"], {"mode": "all"}, _player_ids, _player_names, randi())
+	var sets := ContentLoader.load_all()
+	if sets.is_empty():
+		_status_label.text = "Kein Content-Set gefunden (assets/content/*.json)"
+		return
+	var set: ContentSet = sets[0]
+	var active_role_ids: Array = []
+	for role in set.roles:
+		active_role_ids.append(role.id)
+	var error := _controller.start_game(set, active_role_ids, {"mode": "all"}, _player_ids, _player_names, randi())
 	if error != "":
-		_status_label.text = "Fehler beim Start: %s" % error
+		_status_label.text = "Fehler beim Start (Set '%s'): %s" % [set.id, error]
 		return
 	var card_count: int = _controller.state.cards.size()
 	_board_view.build(card_count, _columns_for(card_count))

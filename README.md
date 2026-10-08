@@ -12,16 +12,18 @@ lokal und als serverautoritatives Online-Multiplayer-Spiel.
 
 * [x] Phase 1 – Analyse der Regeln und Architektur
 * [x] Phase 2 – Game Core + Tests
-* [ ] Phase 3 – Lokaler Godot-Client
+* [x] Phase 3 – Lokaler Godot-Client (Grid-Rendering, Klick → Flip, ohne Animation)
 * [ ] Phase 4 – Vollständiges lokales Spiel
 * [ ] Phase 5 – Server
 * [ ] Phase 6 – Online-Multiplayer
 * [ ] Phase 7 – Browser-Unterstützung
 * [ ] Phase 8 – Polishing
 
-Aktuell existiert ausschließlich der **Game Core** (`game/core/`,
-`game/memory/`) mit vollständiger Testsuite. Es gibt noch keine spielbare
-Oberfläche, keinen Server und keine Exports.
+Aktuell existiert der **Game Core** (`game/core/`, `game/memory/`) mit
+vollständiger Testsuite, sowie ein **minimaler lokaler Client**
+(`client/`) - lokales Hotseat-Spiel ohne Animation, Content-Sets werden
+aus `assets/content/*.json` geladen. Es gibt noch keinen Server, kein
+Online-Multiplayer und keine Exports.
 
 ## Voraussetzungen
 
@@ -43,11 +45,27 @@ GODOT=/pfad/zu/Godot tools/run-tests.sh
 Die Tests laufen vollständig headless (`godot --headless --script
 res://tests/test_runner.gd`), ohne Rendering oder laufende UI.
 
-## Starten des Clients / Servers, Windows-/Web-Build
+## Eigene Content-Sets anlegen
+
+Siehe [assets/content/README.md](assets/content/README.md) - dafür muss
+kein Code oder Godot-Editor berührt werden, nur eine neue `.json`-Datei in
+`assets/content/` angelegt werden.
+
+## Starten des Clients
+
+Lokal, ohne Server/Netzwerk (reines Hotseat-Spiel):
+
+```bash
+godot --path .
+```
+
+oder das Projekt im Godot-Editor öffnen und F5 drücken. Lädt automatisch
+jedes Content-Set aus `assets/content/*.json`.
+
+## Server, Windows-/Web-Build
 
 Noch nicht verfügbar – folgt in den jeweiligen späteren Phasen (siehe
-Projektstatus oben). Dieser Abschnitt wird erweitert, sobald Client (Phase
-3/4), Server (Phase 5/6) und Exporte (Phase 7) existieren.
+Projektstatus oben).
 
 ## Architektur
 
