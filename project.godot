@@ -21,6 +21,10 @@ window/size/viewport_height=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[dotnet]
+
+project/assembly_name="Holiday Memory"
+
 [gui]
 
 theme/default_font_multichannel_signed_distance_field=true

@@ -23,14 +23,20 @@ func build(card_count: int, grid_columns: int) -> void:
 		add_child(view)
 		_card_views[i] = view
 
+## board_position lookups are guarded because a caller may hold a delayed
+## update (client/main.gd's miss-reveal timer) scheduled against a board
+## that gets rebuilt for a new game before that delay elapses.
 func show_hidden(board_position: int) -> void:
-	_card_views[board_position].show_hidden()
+	if _card_views.has(board_position):
+		_card_views[board_position].show_hidden()
 
 func show_revealed(board_position: int, content_type: String, content_ref: String) -> void:
-	_card_views[board_position].show_revealed(content_type, content_ref)
+	if _card_views.has(board_position):
+		_card_views[board_position].show_revealed(content_type, content_ref)
 
 func show_matched(board_position: int, content_ref: String) -> void:
-	_card_views[board_position].show_matched(content_ref)
+	if _card_views.has(board_position):
+		_card_views[board_position].show_matched(content_ref)
 
 func _on_card_pressed(board_position: int) -> void:
 	card_pressed.emit(board_position)

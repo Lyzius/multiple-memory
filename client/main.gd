@@ -21,6 +21,10 @@ const PLAYER_COLOR_VALUES := {
 const EDITOR_UNLOCK_NAME := "Lyzius"
 const EDITOR_UNLOCK_COLOR := "Gelb"
 
+# How long a missed set of cards stays face-up before flipping back, so the
+# last-flipped card is actually readable rather than vanishing instantly.
+const MISS_REVEAL_DELAY := 0.9
+
 @onready var _setup_panel: Control = $SetupPanel
 @onready var _player_count_spinbox: SpinBox = $SetupPanel/PlayerCountSpinBox
 @onready var _player_names_box: VBoxContainer = $SetupPanel/PlayerNamesBox
@@ -52,6 +56,7 @@ var _available_sets: Array[ContentSet] = []
 var _hud_labels: Dictionary = {}  # player_id -> Label
 var _player_colors: Dictionary = {}  # player_id -> color name, set at game start
 var _player_rows: Array = []  # [{name: LineEdit, color: OptionButton}, ...]
+var _game_generation := 0  # bumped on every _start_game(), guards delayed hides below
 
 # Remembered from the last successful start, so "Play again" can reuse the
 # exact same configuration with a fresh shuffle.
@@ -159,6 +164,7 @@ func _start_game(set: ContentSet, player_ids: Array, player_names: Dictionary, p
 	if error != "":
 		return error
 
+	_game_generation += 1
 	_last_set = set
 	_last_player_ids = player_ids
 	_last_player_names = player_names
@@ -178,6 +184,19 @@ func _start_game(set: ContentSet, player_ids: Array, player_names: Dictionary, p
 func _columns_for(card_count: int) -> int:
 	return int(ceil(sqrt(card_count)))
 
+## Lets a missed set of cards stay face-up for a moment before flipping
+## them back (purely cosmetic, Entwicklungsauftrag §15 - the Game Core
+## already resolved the turn synchronously; this only delays what the
+## player sees). Deliberately not awaited by the caller, so it runs
+## alongside the rest of _on_event instead of stalling it. Guarded by the
+## game generation in case a new game starts before the delay elapses.
+func _hide_positions_after_delay(positions: Array[int], generation: int) -> void:
+	await get_tree().create_timer(MISS_REVEAL_DELAY).timeout
+	if generation != _game_generation:
+		return
+	for pos in positions:
+		_board_view.show_hidden(pos)
+
 func _on_card_pressed(position: int) -> void:
 	if _controller.state.phase != GameState.Phase.PLAYING:
 		return
@@ -194,9 +213,8 @@ func _on_event(event: GameEvent) -> void:
 	elif event is CardFlippedEvent:
 		_board_view.show_revealed(event.position, event.content_type, event.content_ref)
 	elif event is CardsHiddenAgainEvent:
-		for pos in event.positions:
-			_board_view.show_hidden(pos)
 		_last_event_label.text = "Kein Treffer."
+		_hide_positions_after_delay(event.positions.duplicate(), _game_generation)
 	elif event is GroupCompletedEvent:
 		for pos in event.positions:
 			var card: Card = _controller.state.get_card(pos)
