@@ -60,6 +60,16 @@ eine bestimmte Rastergröße denken. Wichtig ist nur: **jede Gruppe braucht
 für jede Rolle einen Eintrag**, auch wenn nicht jede Rolle in jeder Partie
 am Ende genutzt wird.
 
+## Alternative: Editor im Spiel
+
+Es gibt zusätzlich einen einfachen Set-Editor direkt im Spiel (nur für den
+häufigen Fall: genau eine Bild- und eine Text-Rolle pro Gruppe - für mehr
+Rollen bitte die JSON-Datei wie oben beschrieben von Hand anlegen). Zugang:
+im Setup-Bildschirm bei einem beliebigen Spieler als Namen "Lyzius" und als
+Farbe "Gelb" wählen - dadurch erscheint ein "Set-Editor öffnen"-Button.
+Dort Gruppen hinzufügen und mit "Speichern" direkt als neue Datei unter
+`assets/content/` schreiben.
+
 ## Noch ohne echte Bilder?
 
 Solange du noch keine Bilddateien hast, kannst du bei `content_type:

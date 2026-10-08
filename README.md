@@ -12,18 +12,19 @@ lokal und als serverautoritatives Online-Multiplayer-Spiel.
 
 * [x] Phase 1 – Analyse der Regeln und Architektur
 * [x] Phase 2 – Game Core + Tests
-* [x] Phase 3 – Lokaler Godot-Client (Grid-Rendering, Klick → Flip, ohne Animation)
-* [ ] Phase 4 – Vollständiges lokales Spiel
+* [x] Phase 3 – Lokaler Godot-Client (Grid-Rendering, Klick → Flip)
+* [x] Phase 4 – Vollständiges lokales Spiel (Setup, HUD, Flip-Animation, Game-Over)
 * [ ] Phase 5 – Server
 * [ ] Phase 6 – Online-Multiplayer
 * [ ] Phase 7 – Browser-Unterstützung
 * [ ] Phase 8 – Polishing
 
 Aktuell existiert der **Game Core** (`game/core/`, `game/memory/`) mit
-vollständiger Testsuite, sowie ein **minimaler lokaler Client**
-(`client/`) - lokales Hotseat-Spiel ohne Animation, Content-Sets werden
-aus `assets/content/*.json` geladen. Es gibt noch keinen Server, kein
-Online-Multiplayer und keine Exports.
+vollständiger Testsuite, sowie ein **vollständiges lokales Hotseat-Spiel**
+(`client/`) mit Setup-Bildschirm (Spieleranzahl/-namen/-farben,
+Content-Set-Auswahl), Flip-Animation, HUD und Game-Over-Anzeige.
+Content-Sets werden aus `assets/content/*.json` geladen. Es gibt noch
+keinen Server, kein Online-Multiplayer und keine Exports.
 
 ## Voraussetzungen
 

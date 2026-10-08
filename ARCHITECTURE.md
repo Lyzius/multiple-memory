@@ -164,19 +164,37 @@ reicht für die Regelmenge. Ausführung komplett headless über
 * `tests/test_helpers.gd` - feste, kleine Test-Content-Sets (unabhängig von
   den echten, projektseitig gebündelten Sets unter `assets/content/`)
 * `tests/integration/main_local_smoke_test.gd` - echter Smoke-Test, der
-  `client/scenes/main.tscn` tatsächlich instanziiert und einen Klick
-  simuliert (kein Mocking) - eigener `SceneTree`-Einstiegspunkt wie bei
-  Color Party. Wichtige Lektion dabei: `_ready()` feuert in diesem
-  bare-`SceneTree`-`--script`-Kontext erst nach einem abgewarteten
-  `process_frame`, nicht synchron bei `add_child()`.
+  `client/scenes/main.tscn` tatsächlich instanziiert, ein komplettes
+  Spiel über die echte UI durchspielt (Setup → Klicks → Score/HUD →
+  Game-Over → "nochmal spielen") und dabei kein Mocking verwendet -
+  eigener `SceneTree`-Einstiegspunkt wie bei Color Party. Wichtige Lektion
+  dabei: `_ready()` feuert in diesem bare-`SceneTree`-`--script`-Kontext
+  erst nach einem abgewarteten `process_frame`, nicht synchron bei
+  `add_child()`.
+* `tests/integration/set_editor_smoke_test.gd` - testet den versteckten
+  Set-Editor real: Unlock-Kombination, Gruppe anlegen, Speichern, Datei
+  existiert und ist wieder ladbar, Aufräumen danach.
 
-## Client (`client/`, Phase 3 - minimal, ohne Animation)
+## Client (`client/`, Phase 3+4 - lokales Hotseat-Spiel)
 
 `client/local/local_game_controller.gd` treibt `Rules` direkt an (kein
 Netzwerk) - exakt derselbe Code-Pfad, den später auch der Server nutzt.
 `client/board/board_view.gd` + `client/scenes/card_view.tscn` rendern das
-Raster und wandeln Klicks in `FlipCardAction`s um. `client/main.gd` ist die
-einzige Stelle, die Events auf Board-Updates abbildet.
+Raster und wandeln Klicks in `FlipCardAction`s um; der Flip selbst ist eine
+rein kosmetische Tween-Animation (Entwicklungsauftrag §15) und blockiert
+nie eine folgende Aktion. `client/main.gd` ist die einzige Stelle, die
+Events auf Board-, HUD- und Game-Over-Updates abbildet; es schaltet
+zwischen drei Panels um: Setup (Spieleranzahl/-namen/-farben,
+Content-Set-Auswahl), Spiel (Board + HUD + "was ist gerade passiert") und
+Game-Over (Endstand, Sieger, "nochmal spielen" mit identischer
+Konfiguration).
+
+Farbe ist rein eine Client-Angelegenheit (nicht Teil von `PlayerState`/
+`GameState`) - sie hat keine Spielregel-Bedeutung, nur Anzeigewert in der
+HUD. Ein versteckter Set-Editor (Zugang: Spielername "Lyzius" + Farbe
+"Gelb" im Setup) baut ein `ContentSet` mit genau einer Bild- und einer
+Text-Rolle zusammen und schreibt es über dieselbe `to_dict()`-Struktur wie
+der JSON-Loader nach `assets/content/` - keine zweite Content-Pipeline.
 
 ## Noch nicht implementiert
 
