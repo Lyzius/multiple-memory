@@ -11,26 +11,137 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1")
 
-[node name="VBoxContainer" type="VBoxContainer" parent="."]
+[node name="SetupPanel" type="VBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_override_constants/separation = 8
 
-[node name="StatusLabel" type="Label" parent="VBoxContainer"]
+[node name="Label" type="Label" parent="SetupPanel"]
 layout_mode = 2
-text = "Status"
-horizontal_alignment = 1
+text = "Spieleranzahl"
 
-[node name="BoardView" type="GridContainer" parent="VBoxContainer"]
+[node name="PlayerCountSpinBox" type="SpinBox" parent="SetupPanel"]
+layout_mode = 2
+min_value = 2
+max_value = 6
+value = 2
+
+[node name="PlayerNamesBox" type="VBoxContainer" parent="SetupPanel"]
+layout_mode = 2
+
+[node name="Label2" type="Label" parent="SetupPanel"]
+layout_mode = 2
+text = "Content-Set"
+
+[node name="ContentSetOption" type="OptionButton" parent="SetupPanel"]
+layout_mode = 2
+
+[node name="ErrorLabel" type="Label" parent="SetupPanel"]
+layout_mode = 2
+autowrap_mode = 2
+
+[node name="StartButton" type="Button" parent="SetupPanel"]
+layout_mode = 2
+text = "Spiel starten"
+
+[node name="EditorUnlockButton" type="Button" parent="SetupPanel"]
+visible = false
+layout_mode = 2
+text = "Set-Editor öffnen"
+
+[node name="GamePanel" type="VBoxContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 8
+
+[node name="HudBox" type="HBoxContainer" parent="GamePanel"]
+layout_mode = 2
+theme_override_constants/separation = 24
+alignment = 1
+
+[node name="LastEventLabel" type="Label" parent="GamePanel"]
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="BoardView" type="GridContainer" parent="GamePanel"]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 8
 script = ExtResource("2")
 
-[node name="RestartButton" type="Button" parent="VBoxContainer"]
+[node name="BackToSetupButton" type="Button" parent="GamePanel"]
 layout_mode = 2
-text = "Neu starten"
+text = "Einstellungen ändern"
+
+[node name="GameOverBox" type="VBoxContainer" parent="GamePanel"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ResultsLabel" type="Label" parent="GamePanel/GameOverBox"]
+layout_mode = 2
+horizontal_alignment = 1
+
+[node name="PlayAgainButton" type="Button" parent="GamePanel/GameOverBox"]
+layout_mode = 2
+text = "Nochmal mit gleichen Einstellungen"
+
+[node name="SetEditorPanel" type="VBoxContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="SetEditorPanel"]
+layout_mode = 2
+text = "Neues Content-Set anlegen"
+
+[node name="IdAndName" type="HBoxContainer" parent="SetEditorPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SetIdField" type="LineEdit" parent="SetEditorPanel/IdAndName"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "set-id"
+
+[node name="SetNameField" type="LineEdit" parent="SetEditorPanel/IdAndName"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Set-Name"
+
+[node name="GroupsBox" type="VBoxContainer" parent="SetEditorPanel"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 4
+
+[node name="AddGroupButton" type="Button" parent="SetEditorPanel"]
+layout_mode = 2
+text = "Gruppe hinzufügen"
+
+[node name="SaveButton" type="Button" parent="SetEditorPanel"]
+layout_mode = 2
+text = "Speichern"
+
+[node name="BackButton" type="Button" parent="SetEditorPanel"]
+layout_mode = 2
+text = "Zurück"
+
+[node name="StatusLabel" type="Label" parent="SetEditorPanel"]
+layout_mode = 2
+autowrap_mode = 2
