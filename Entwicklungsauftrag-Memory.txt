@@ -1,0 +1,673 @@
+# Claude Code – Entwicklungsauftrag: Memory
+
+Du bist der verantwortliche Senior Software Engineer für die Entwicklung einer digitalen Version eines **Memory**-artigen Kartenspiels.
+
+## 1. Ziel
+
+Entwickle eine digitale Version von Memory als:
+
+* Windows-Anwendung
+* Browser-Anwendung
+* Online-Multiplayer-Spiel
+
+Technologie:
+
+* **Godot 4.x**
+* **GDScript**
+* 2D
+* Web Export
+* Windows Export
+
+Das Projekt soll zunächst ausschließlich dieses eine Spiel enthalten.
+
+Die Architektur soll jedoch sauber genug sein, dass später weitere Brettspiele ergänzt werden könnten. Dafür soll **kein überdimensioniertes Framework** gebaut werden.
+
+Priorität:
+
+> Erst ein korrektes, gut getestetes und spielbares Memory bauen. Erweiterbarkeit ist wichtig, aber kein Selbstzweck.
+
+---
+
+## 1a. Bezug zum Schwesterprojekt "Color Party"
+
+Dies ist ein eigenständiges, unabhängiges Projekt (eigener Ordner, eigenes Git-Repository) – kein Teil des Color-Party-Codes. Es existiert jedoch bereits ein Schwesterprojekt ("Color Party", digitale Umsetzung von Pinguin-Party) in derselben Technologie, dessen Architektur sich in der Praxis bewährt hat. Verwende die dortigen **Patterns als Vorbild** (nicht als Pflicht, nicht 1:1 kopieren – eigenständig neu implementieren):
+
+* `GameState` + `PlayerAction` → `Rules.validate()` → `Rules.apply()` → neuer `GameState` + `Array<GameEvent>`, als reines GDScript ohne Node-/UI-Abhängigkeit.
+* `SeededRng`-Wrapper um Godots `RandomNumberGenerator` für reproduzierbares Mischen.
+* Rohe JSON-Dictionaries mit `type`-Feld über `WebSocketPeer` (Low-Level-API), kein Godot-High-Level-RPC.
+* `Room`/`RoomManager`-Trennung auf Serverseite (ein Room = eine Partie/ein Match-Lebenszyklus, RoomManager verwaltet `room_id -> Room` und Join-Codes).
+* Serverseitige Sichtbarkeitsfilterung, bevor überhaupt etwas verschickt wird (bei Color Party: fremde Handkarten werden durch Platzhalter ersetzt). Für Memory ist das analoge Problem: **noch nicht aufgedeckte Kärtchen dürfen ihren Inhalt nie an einen Client senden, auch nicht versteckt in der UI** – sonst ließe sich der Inhalt durch Mitlesen des Netzwerkverkehrs erschummeln.
+* Gleicher Teststil: Headless-Tests ohne Rendering, reale WebSocket-Verbindungen im Smoke-Test statt Mocks (kein `WebSocketPeer`-Mocking).
+
+Falls später sinnvoll, kann der Memory-Server später auf derselben VM wie der Color-Party-Server laufen (anderer Port/Prozess, eigener systemd-Service) – das ist aber ein Deployment-Detail für eine spätere Phase, keine Vorgabe für die Architektur selbst.
+
+---
+
+# 2. Wichtige Arbeitsregel
+
+**Beginne NICHT sofort mit der Implementierung.**
+
+Arbeite zunächst ausschließlich analytisch.
+
+Nachdem du diesen Auftrag gelesen hast:
+
+1. analysiere die Anforderungen
+2. identifiziere Unklarheiten (insbesondere die offenen Fragen in Abschnitt 3)
+3. identifiziere technische Risiken
+4. schlage eine Architektur vor
+5. schlage eine Projektstruktur vor
+6. definiere GameState, Actions und Events
+7. definiere die Schnittstelle zwischen Game Core, Client und Server
+8. beschreibe den Multiplayer-Ansatz
+9. beschreibe die Teststrategie
+10. erstelle einen schrittweisen Implementierungsplan
+
+Danach warte auf meine Bestätigung.
+
+Schreibe in diesem ersten Schritt **keinen umfangreichen Produktionscode**.
+
+---
+
+# 3. Spielregeln
+
+Das Grundprinzip ist klassisches Memory: Kärtchen liegen verdeckt in einem Raster. Spieler decken abwechselnd Kärtchen auf; stimmen sie überein, behält der Spieler sie und darf (regelabhängig) erneut ziehen, sonst werden sie wieder verdeckt und der nächste Spieler ist dran.
+
+**Wichtige Erweiterung gegenüber klassischem Memory (vom Auftraggeber explizit gewünscht):**
+
+* Ein zusammengehöriges Set ("Gruppe", Ersatz für das klassische "Paar") kann aus **mehr als zwei** Kärtchen bestehen.
+* Kärtchen einer Gruppe müssen **nicht optisch identisch** sein – sie gehören inhaltlich/semantisch zusammen, nicht durch gleiches Bild.
+* Ein einzelnes Kärtchen trägt entweder ein **Bild** oder einen **Text**.
+
+**Erfinde keine Detailregeln.** Folgende Punkte sind noch nicht festgelegt – kennzeichne sie als offene Fragen und frage konkret nach, bevor du die jeweilige Regel implementierst:
+
+* Ist die Gruppengröße für eine ganze Partie fix (z. B. immer genau 2 oder immer genau 3), oder können innerhalb einer Partie unterschiedlich große Gruppen gemischt vorkommen?
+* Wie viele Kärtchen deckt ein Spieler pro Zug auf? Bei Gruppengröße > 2: deckt er pro Zug immer genau so viele wie die Gruppengröße verlangt, oder bleibt es bei klassisch zwei Kärtchen pro Zug, auch wenn eine Gruppe erst über mehrere Züge hinweg vervollständigt wird?
+* Deckt ein Spieler z. B. 2 von 3 Gruppenmitgliedern in einem Zug korrekt auf (Gruppe aber noch nicht komplett): Bleiben diese aufgedeckt liegen (für den eigenen nächsten oder einen gegnerischen Zug), oder werden sie wie ein Fehlversuch wieder verdeckt?
+* Woher stammt der Karteninhalt (Bilder/Texte)? Fest im Projekt hinterlegte Beispiel-Sets, oder soll Content später konfigurierbar/importierbar sein (eigenes Content-Format)?
+* Muss jede Gruppe aus unterschiedlichen Inhaltstypen bestehen (z. B. zwingend ein Bild + ein Text), oder sind auch Gruppen mit gleichem Inhaltstyp erlaubt (z. B. zwei Text-Kärtchen)?
+* Punktewertung: zählt jede vollständige Gruppe gleich viel, unabhängig von ihrer Größe, oder sollen größere Gruppen mehr Punkte wert sein?
+* Rastergröße, Spieleranzahl (min/max), Verhalten bei Gleichstand am Spielende – wie beim Schwesterprojekt bewusst offen gelassen für die Analysephase.
+
+Die tatsächlich gewünschten Regeln haben Vorrang vor technischen Vereinfachungen. Wenn dir Informationen fehlen oder eine Regel mehrdeutig ist: kennzeichne die Unklarheit, stelle eine konkrete Frage, implementiere die betreffende Regel noch nicht.
+
+---
+
+# 4. Architekturprinzip
+
+Die Anwendung soll in drei logisch getrennte Bereiche aufgeteilt werden:
+
+```text
+Game Core
+    │
+    ├── GameState
+    ├── Rules
+    ├── Actions
+    ├── Events
+    ├── Player
+    ├── Card
+    └── Board
+
+Client
+    │
+    ├── Rendering
+    ├── UI
+    ├── Input
+    ├── Animation
+    └── Audio
+
+Server
+    │
+    ├── Rooms
+    ├── Connections
+    ├── Game Lifecycle
+    └── authoritative Game Core
+```
+
+Die genaue Struktur darfst du nach Analyse der Anforderungen verbessern.
+
+Wichtig ist:
+
+### Game Core darf nicht von der UI abhängen.
+
+Die Spiellogik darf insbesondere nicht davon abhängen, ob:
+
+* ein Button gedrückt wurde
+* eine Godot Scene existiert
+* eine Animation läuft
+* ein Spieler im Browser sitzt
+* ein Spieler unter Windows spielt
+
+---
+
+# 5. Game Core
+
+Der Game Core soll die tatsächliche Spielmechanik enthalten.
+
+Das zentrale Prinzip soll sein:
+
+```text
+GameState
+    +
+PlayerAction
+    ↓
+validate()
+    ↓
+apply()
+    ↓
+New GameState / Events
+```
+
+Eine UI-Aktion soll niemals direkt Spielobjekte manipulieren.
+
+Beispiel:
+
+```text
+Spieler klickt Kärtchen
+        ↓
+Client erzeugt FLIP_CARD
+        ↓
+Server erhält Action
+        ↓
+Rules.validate()
+        ↓
+Rules.apply()
+        ↓
+GameState verändert sich
+        ↓
+Event(s)
+        ↓
+Clients aktualisieren Darstellung
+```
+
+---
+
+# 6. GameState
+
+Modelliere den vollständigen spielrelevanten Zustand explizit.
+
+Der GameState soll alle Informationen enthalten, die benötigt werden, um eine Partie eindeutig zu beschreiben.
+
+Dazu gehören unter anderem:
+
+* Spieler
+* Kärtchen (Raster-Position, Inhaltstyp, Inhalt/Gruppenzugehörigkeit, aufgedeckt/gematcht-Status)
+* aktuell aufgedeckte, aber noch nicht bewertete Kärtchen
+* gefundene Gruppen je Spieler
+* aktueller Spieler
+* Spielphase
+* Punktestand bzw. Ergebnis
+* relevante Zufallsinformationen (Seed der Kärtchen-Verteilung)
+
+Die konkrete Struktur soll anhand der tatsächlich geklärten Regeln bestimmt werden.
+
+Der GameState muss serialisierbar sein.
+
+Ziel:
+
+```text
+GameState
+    ↓
+serialize()
+    ↓
+Network / Savegame / Debugging
+```
+
+und:
+
+```text
+serialized state
+    ↓
+deserialize()
+    ↓
+GameState
+```
+
+---
+
+# 7. Actions
+
+Spieleraktionen sollen explizite, serialisierbare Datenobjekte sein.
+
+Beispiele:
+
+```text
+START_GAME
+FLIP_CARD
+```
+
+Die konkreten Actions sind anhand der geklärten Regeln zu bestimmen. Ob das Auflösen einer unvollständigen/misslungenen Gruppe eine eigene Action ist oder automatisch von `Rules.apply()` erkannt wird (analog zur automatischen Elimination bei Color Party), ist Teil der Analyse.
+
+Eine Action soll keine UI-Objekte enthalten, sondern ausschließlich Daten:
+
+```text
+player_id
+card_id
+action_type
+```
+
+---
+
+# 8. Events
+
+Wenn sinnvoll, sollen Zustandsänderungen über Events beschrieben werden.
+
+Beispiele:
+
+```text
+CardFlipped
+GroupCompleted
+CardsHiddenAgain
+TurnChanged
+ScoreChanged
+GameFinished
+```
+
+Events sollen insbesondere später für folgende Funktionen verwendbar sein:
+
+* Animationen
+* Netzwerk
+* Replay
+* Debugging
+* Logging
+
+Die UI soll aus Events ableiten können, welche Animation bzw. Darstellung notwendig ist.
+
+---
+
+# 9. Zufall
+
+Zufall muss zentral kontrolliert werden.
+
+Der Server ist für autoritative Zufallsentscheidungen verantwortlich (insbesondere: Verteilung der Kärtchen/Gruppen auf das Raster).
+
+Der Zufallsmechanismus soll möglichst einen Seed unterstützen.
+
+Tests sollen reproduzierbar sein.
+
+Beispiel:
+
+```text
+seed = 12345
+```
+
+soll bei identischem Ausgangszustand denselben Spielverlauf erzeugen.
+
+Vermeide unkontrollierte Aufrufe von globalem Zufall innerhalb verschiedener UI- oder Node-Skripte.
+
+---
+
+# 10. Multiplayer
+
+Der Multiplayer soll **serverautoritativ** sein.
+
+Der Client darf nicht selbst entscheiden, ob eine Aktion gültig ist, und darf vor allem nicht selbst wissen, was auf einem noch verdeckten Kärtchen liegt.
+
+```text
+Client
+  │
+  │ FLIP_CARD
+  ▼
+Server
+  │
+  ├── validate
+  ├── apply
+  └── update state
+  │
+  ▼
+Clients
+```
+
+Clientseitige Validierung darf zusätzlich für UX verwendet werden, ist aber niemals sicherheitsrelevant.
+
+Der Server muss jede Action selbst validieren.
+
+---
+
+# 11. Netzwerkprotokoll
+
+Definiere ein klares Protokoll zwischen Client und Server.
+
+Die Nachrichten sollen versionierbar sein.
+
+```text
+Client → Server
+{ type: "action", ... }
+```
+
+```text
+Server → Client
+{ type: "event", ... }
+```
+
+Die konkrete Serialisierungstechnologie darfst du nach Analyse auswählen. Für Web-Kompatibilität ist insbesondere zu prüfen, ob WebSockets die sinnvollste Lösung sind (siehe auch Abschnitt 1a – beim Schwesterprojekt hat sich rohes JSON über `WebSocketPeer` bewährt).
+
+Die Netzwerkabstraktion soll nicht übermäßig kompliziert werden.
+
+---
+
+# 12. Room-System
+
+Implementiere zunächst ein einfaches Room-System.
+
+Ein Room besitzt beispielsweise:
+
+```text
+room_id
+players
+game
+status
+```
+
+Ablauf:
+
+```text
+Create Room
+    ↓
+Room ID
+    ↓
+Join Room
+    ↓
+Players ready
+    ↓
+Start Game
+    ↓
+Game
+    ↓
+Finished
+```
+
+Kein komplexes Matchmaking im MVP.
+
+---
+
+# 13. Lokales Spiel
+
+Das Spiel soll zunächst vollständig lokal ohne Netzwerk spielbar sein, damit der Game Core früh getestet werden kann. Der Game Core darf keine Netzwerkabhängigkeit besitzen.
+
+Hinweis aus dem Schwesterprojekt: Dort wurde ein anfangs vorhandener lokaler Hotseat-Modus später wieder entfernt, weil der Client am Ende ausschließlich online gespielt wurde. Ob ein dauerhafter lokaler Hotseat-Modus für Memory sinnvoll ist oder nur als Testwerkzeug während der frühen Entwicklung dient, ist Teil der Analyse – nicht vorab festgelegt.
+
+Beide Varianten (lokal/online) müssen, solange beide existieren, dieselben Spielregeln verwenden.
+
+---
+
+# 14. UI
+
+Die Benutzeroberfläche soll klar und ruhig sein. Priorität:
+
+1. Verständlichkeit
+2. Bedienbarkeit
+3. Übersichtlichkeit
+4. Animationen
+5. visuelle Effekte
+
+Spieler sollen jederzeit erkennen:
+
+* Wer bin ich?
+* Wer ist am Zug?
+* Was kann ich tun?
+* Welche Kärtchen sind aufgedeckt, welche gematcht, welche noch verdeckt?
+* Was ist gerade passiert?
+* Wann ist das Spiel beendet?
+
+---
+
+# 15. Animationen
+
+Animationen sind ausschließlich Darstellung. Die Game Rules dürfen niemals auf den Abschluss einer Animation warten müssen.
+
+```text
+Game Core:
+CardFlipped
+    ↓
+Client:
+Kärtchen umdrehen animieren
+```
+
+nicht umgekehrt.
+
+---
+
+# 16. Tests
+
+Die Game Rules müssen umfangreich automatisiert getestet werden, möglichst ohne Rendering und ohne laufende UI.
+
+Teste mindestens:
+
+* Initialisierung / Kärtchen-Verteilung
+* gültige Spielzüge
+* ungültige Spielzüge (z. B. bereits aufgedecktes/gematchtes Kärtchen erneut wählen, nicht am Zug)
+* Zugreihenfolge
+* Gruppen-Erkennung (inkl. Gruppengröße > 2, sobald die Regel geklärt ist)
+* Grenzfälle
+* Spielende
+* Ergebnisberechnung
+* Zufall mit festen Seeds
+
+```text
+Given GameState
+When Action
+Then Expected State / Events
+```
+
+---
+
+# 17. Property-/Invariant-Tests
+
+Wo sinnvoll, definiere Invarianten. Beispiele:
+
+* Ein Kärtchen kann nicht gleichzeitig als "gematcht" und "verdeckt" gelten.
+* Ein Spieler kann nicht außerhalb seines Zuges handeln.
+* Ungültige Aktionen verändern den GameState nicht.
+* Der GameState bleibt nach jedem gültigen Zug konsistent (jede Gruppe ist entweder vollständig gematcht oder gar nicht).
+
+Property-Based Testing in GDScript ist optional, kein Muss.
+
+---
+
+# 18. Savegame
+
+Der GameState soll serialisierbar sein, sodass grundsätzlich möglich ist:
+
+```text
+GameState → Save → Load → identischer GameState
+```
+
+Ein vollständiges Savegame-System muss nicht zwingend Bestandteil des MVP sein, die Datenstruktur soll es aber nicht verhindern.
+
+---
+
+# 19. Replay
+
+Kein vollständiges Replay-System im MVP. Die Architektur soll später ermöglichen:
+
+```text
+Initial State + Action 1, 2, 3, ... → Replay
+```
+
+Deshalb sollen Actions möglichst deterministisch und serialisierbar sein.
+
+---
+
+# 20. KI
+
+KI ist nicht Bestandteil des MVP. Die Architektur soll aber ermöglichen, dass ein KI-Spieler später Actions erzeugt – über dieselbe Action-Schnittstelle wie ein Mensch, ohne den GameState direkt zu manipulieren.
+
+---
+
+# 21. Godot-Projekt
+
+Verwende Godot 4.x. Strukturiere das Projekt sauber, z. B. (analog zum Schwesterprojekt, siehe Abschnitt 1a):
+
+```text
+project/
+├── game/
+│   ├── core/            # engine-unabhängige Basisklassen
+│   └── memory/           # konkrete Regeln dieses Spiels
+├── client/
+│   ├── scenes/
+│   ├── ui/
+│   └── board/
+├── networking/
+│   └── client/
+├── server/
+│   └── rooms/
+├── assets/
+│   ├── graphics/
+│   ├── audio/
+│   └── fonts/
+└── tests/
+```
+
+Du darfst diese Struktur ändern, wenn eine bessere Struktur begründet werden kann.
+
+---
+
+# 22. Abhängigkeiten
+
+Vermeide unnötige externe Dependencies. Bevor eine externe Bibliothek eingebunden wird:
+
+1. prüfen, ob Godot die Funktion bereits bietet
+2. prüfen, ob die Bibliothek Web Export unterstützt
+3. prüfen, ob sie Windows unterstützt
+4. prüfen, ob sie langfristig gepflegt wird
+5. Nutzen und zusätzliche Komplexität abwägen
+
+---
+
+# 23. Browser-Kompatibilität
+
+Die Web-Version ist eine gleichwertige Zielplattform. Keine Windows-spezifischen Funktionen verwenden, die im Browser nicht funktionieren (Netzwerk, Dateisystem, Threads, externe Prozesse, Audio, Eingabe, Fensterverwaltung prüfen).
+
+---
+
+# 24. Performance
+
+Memory ist kein performancekritisches Spiel. Priorität:
+
+```text
+Correctness > Maintainability > Clarity > Performance
+```
+
+Kein vorzeitiges Optimieren.
+
+---
+
+# 25. Fehlerbehandlung
+
+Netzwerkfehler und ungültige Aktionen müssen kontrolliert behandelt werden, z. B.:
+
+```text
+Verbindung verloren
+Server nicht erreichbar
+Room existiert nicht
+Room voll
+Spiel bereits gestartet
+ungültige Action
+Spieler nicht am Zug
+```
+
+Der Client soll verständliche Fehlermeldungen anzeigen. Der Server darf bei ungültigen Clientdaten nicht abstürzen.
+
+---
+
+# 26. Security
+
+Da der Server autoritativ ist:
+
+* niemals Clientdaten vertrauen
+* jede Action serverseitig validieren
+* keine relevanten Spielentscheidungen ausschließlich clientseitig treffen
+* **Inhalt eines noch nicht aufgedeckten Kärtchens darf niemals an einen Client gesendet werden** – auch nicht versteckt/unsichtbar in der UI (analog zur Handkarten-Filterung im Schwesterprojekt, siehe Abschnitt 1a). Das gilt auch für bereits von genau diesem Kärtchen vorher gesehene, aber zwischenzeitlich wieder verdeckte Information.
+
+---
+
+# 27. Entwicklungsprozess
+
+Arbeite inkrementell. Jede Phase soll einen möglichst funktionierenden Zustand hinterlassen.
+
+### Phase 1 – Analyse der Regeln und Architektur
+### Phase 2 – Game Core + Tests
+### Phase 3 – Lokaler Godot-Client
+### Phase 4 – Vollständiges lokales Spiel
+### Phase 5 – Server
+### Phase 6 – Online-Multiplayer
+### Phase 7 – Browser-Unterstützung
+### Phase 8 – Polishing
+
+Nach jeder Phase: Tests ausführen, Fehler beheben, Architektur überprüfen, kurze Zusammenfassung erstellen.
+
+---
+
+# 28. Git
+
+Das Projekt soll von Anfang an Git-kompatibel sein. Erstelle eine sinnvolle `.gitignore` für Godot. Keine generierten oder temporären Dateien committen. Commits logisch und nachvollziehbar, z. B.:
+
+```text
+feat: implement game state
+feat: add card flip validation
+feat: implement local board
+feat: add websocket server
+fix: reject flipping an already matched card
+```
+
+---
+
+# 29. Dokumentation
+
+Erstelle mindestens `README.md` und `ARCHITECTURE.md`.
+
+README.md soll enthalten: Projektbeschreibung, Voraussetzungen, Starten des Clients, Starten des Servers, Tests ausführen, Windows Build, Web Build.
+
+ARCHITECTURE.md soll erklären: Game Core, GameState, Actions, Events, Client, Server, Netzwerk, Datenfluss.
+
+---
+
+# 30. Definition of Done
+
+Das MVP ist fertig, wenn:
+
+* Memory (inkl. geklärter Gruppengröße/Inhaltstyp-Regeln) regelkonform implementiert ist
+* das Spiel lokal vollständig spielbar ist
+* die Game Rules automatisiert getestet werden
+* Windows Export funktioniert
+* Web Export funktioniert
+* mehrere Spieler online spielen können
+* der Server autoritativ ist und verdeckte Kärtcheninhalte nie vorzeitig an Clients sendet
+* ungültige Spielzüge abgewiesen werden
+* Clients synchron bleiben
+* GameState serialisierbar ist
+* Client und Game Core sauber getrennt sind
+* Netzwerkcode nicht in den Game Rules steckt
+* README und Architektur-Dokumentation vorhanden sind
+
+---
+
+# 31. Wichtig: Nicht überengineeren
+
+Dies ist ein einzelnes Kartenspiel. Baue zunächst:
+
+> **eine sehr gute Memory-Implementierung**
+
+und kein universelles Brettspiel-Framework. Keine unnötigen Plugin-Systeme, DI-Frameworks, ECS-Architektur, Microservices, komplexen Event-Bus-Systeme, generischen UI-Frameworks, abstrahierten Game-Engine-Schichten. Wenn eine einfache Lösung ausreicht, verwende die einfache Lösung.
+
+---
+
+# 32. Erste Aufgabe
+
+Deine erste Aufgabe besteht ausschließlich darin, das Projekt zu analysieren. Liefere mir zunächst:
+
+1. **Anforderungsanalyse**
+2. **offene Fragen** (insbesondere zu den in Abschnitt 3 aufgelisteten Punkten: Gruppengröße, Zug-Mechanik bei Gruppen > 2, Teilaufdeckung, Content-Herkunft, Inhaltstyp-Mischung, Punktewertung)
+3. **technische Risiken**
+4. **vorgeschlagene Architektur**
+5. **Projektstruktur**
+6. **GameState-Entwurf**
+7. **Action-Entwurf**
+8. **Event-Entwurf**
+9. **Multiplayer-Konzept**
+10. **Testkonzept**
+11. **Implementierungs-Roadmap**
+
+Beginne danach **noch nicht automatisch mit der Implementierung**, sondern warte auf meine Freigabe.
+
+Bei Konflikten zwischen diesem Dokument und meinen tatsächlichen Antworten auf deine Rückfragen gilt: **meine Antworten auf die Rückfragen haben Vorrang.**

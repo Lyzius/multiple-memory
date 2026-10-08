@@ -1,0 +1,22 @@
+# Godot 4+ specific ignores
+.godot/
+.import/
+export.cfg
+*.translation
+
+# Mono-specific ignores
+.mono/
+data_*/
+
+# Build/export output
+builds/
+*.exe
+*.pck
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code - per-machine local overrides (machine-specific Godot path etc.)
+.claude/settings.local.json
