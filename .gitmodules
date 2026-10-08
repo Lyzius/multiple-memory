@@ -1,0 +1,6 @@
+[submodule "addons/shared"]
+	path = addons/shared
+	url = ../My Little Games/repos/general
+[submodule "addons/holiday_memory"]
+	path = addons/holiday_memory
+	url = ../My Little Games/repos/holiday-memory
