@@ -5,15 +5,36 @@
 Das Projekt ist in drei unabhängige Bereiche geteilt:
 
 ```
-game/      Game Core   - engine-unabhängige Spiellogik (reines GDScript, RefCounted)
-client/     Client       - Rendering, UI, Input, Animation (noch nicht implementiert)
-server/     Server       - Rooms, Verbindungen, autoritativer Game Core (noch nicht implementiert)
-networking/ Protokoll    - Nachrichtenformat zwischen Client und Server (noch nicht implementiert)
+addons/holiday_memory/  Game Core   - engine-unabhängige Spiellogik (reines GDScript, RefCounted)
+addons/shared/          Geteilt      - spielunabhängiger Code (Rng/Action-Basisklasse/Protokoll/Tests)
+client/                  Client       - Rendering, UI, Input, Animation
+server/, networking/     Server       - Rooms, Verbindungen, autoritativer Game Core
 ```
 
 **Der Game Core darf nicht von Client oder Server abhängen.** Keine der
-Klassen unter `game/` erweitert `Node`, referenziert eine Scene oder weiß
-etwas von Netzwerk, Fenstern oder Eingabegeräten.
+Klassen unter `addons/holiday_memory/` erweitert `Node`, referenziert eine
+Scene oder weiß etwas von Netzwerk, Fenstern oder Eingabegeräten.
+
+## Submodule (`addons/shared`, `addons/holiday_memory`)
+
+Der Game Core liegt nicht in diesem Repo, sondern in zwei Git-Submodulen -
+siehe README "Abhängigkeiten". `addons/shared` ist spielübergreifend
+geteilter Code (auch von Color Party genutzt); `addons/holiday_memory` ist
+dieses Spiels eigener, alleiniger Game Core (keine lokale Kopie, keine
+Referenz - der einzige Ort, an dem dieser Code existiert). Referenzen
+laufen überall nur über Godots globale `class_name`-Auflösung
+(`GameState`, `Rules`, `Card`, `SeededRng`, `NetworkProtocol`, ...), nie
+über `res://`-Pfade - der Code in diesem Repo weiß nicht, dass die Klassen
+aus einem Submodule kommen.
+
+Wichtige Falle, auf die es bereits einmal hinauslief: Ein Submodule hängt
+immer ein **ganzes** Repository ein. Lägen die Game Cores mehrerer Spiele
+im selben Repo, würde das Einhängen eines Spiels automatisch auch die
+Klassen des anderen mit einhängen - und beide Spiele verwenden aus
+Konvention dieselben Namen (`Card`, `Rules`, `GameState`, ...), was zu
+einer projektweiten `class_name`-Kollision in Godot führt. Deshalb ist
+`addons/holiday_memory` ein eigenes Repository, nicht Teil desselben Repos
+wie Color Partys Game Core.
 
 ## Datenfluss
 
@@ -31,7 +52,7 @@ Der Ablauf ist überall identisch - im lokalen Spiel, auf dem Server und in
 Tests. Eine ungültige Action wird von `validate()` abgelehnt, bevor
 `apply()` überhaupt aufgerufen wird, und verändert den GameState nicht.
 
-## GameState (`game/memory/game_state.gd`)
+## GameState (`addons/holiday_memory/game_state.gd`)
 
 Beschreibt eine einzelne Partie (immer genau ein Durchgang) vollständig:
 
@@ -50,7 +71,7 @@ für die später folgende Netzwerk-Sichtbarkeitsfilterung. Das `rng`-Feld wird
 bewusst nicht serialisiert: Nach `Rules.start_game()` liest `apply()` nie
 wieder Zufall.
 
-## Card (`game/memory/card.gd`)
+## Card (`addons/holiday_memory/card.gd`)
 
 Ein Kärtchen bewegt sich nie - `position` ist daher für die ganze Partie ein
 stabiler Identifier, nicht nur eine Platzierung. Zustand ist einer von
@@ -60,7 +81,7 @@ gibt sie immer vollständig zurück - es ist Aufgabe der (noch nicht
 implementierten) Netzwerkschicht, sie für noch verdeckte Kärtchen vor dem
 Versand zu entfernen (siehe Abschnitt "Sicherheit" unten).
 
-## Content-Modell (`game/memory/content_*.gd`)
+## Content-Modell (`addons/holiday_memory/content_*.gd`)
 
 ```
 ContentSet          -- z. B. "Tiere", vom Host in der Lobby wählbar
@@ -82,7 +103,7 @@ Der Host wählt in der Lobby:
 eine Bild- und eine Text-Rolle müssen aktiv sein) und baut daraus die
 tatsächlichen `Card`-Instanzen.
 
-## Content-Autorenformat (`game/memory/content_loader.gd`)
+## Content-Autorenformat (`addons/holiday_memory/content_loader.gd`)
 
 `ContentLoader.load_all()` liest jede `assets/content/*.json`-Datei ein und
 baut daraus `ContentSet`-Instanzen - die Datei-Struktur ist exakt
@@ -94,7 +115,7 @@ Editor-Kenntnisse bearbeitet werden kann. Siehe
 Eine fehlerhafte Datei wird einzeln übersprungen (mit Warnung), nicht die
 ganze Content-Bibliothek verworfen.
 
-## Actions (`game/memory/actions/`)
+## Actions (`addons/holiday_memory/actions/`)
 
 Nur eine spielinterne Action: `FlipCardAction(player_id, position)`.
 
@@ -107,7 +128,7 @@ Das Auflösen einer vollen oder verfehlten Gruppe ist **automatisch** in
 `Rules.apply()` erkannt, sobald `pending_positions.size() == group_size` -
 keine eigene Action dafür.
 
-## Events (`game/memory/events/`)
+## Events (`addons/holiday_memory/events/`)
 
 `GameStartedEvent`, `CardFlippedEvent`, `GroupCompletedEvent`,
 `CardsHiddenAgainEvent`, `TurnChangedEvent`, `ScoreChangedEvent`,
@@ -134,17 +155,50 @@ Es gibt daher keinen über mehrere Züge hinweg persistenten Teil-Treffer-
 Zustand. Punktewertung: 1 Punkt pro vollständig gefundener Gruppe. Bei
 Punktegleichstand am Spielende gibt es mehrere Sieger (`winner_ids`).
 
-## Sicherheit (Vorgabe für Server/Netzwerk, Phase 5/6)
+## Server (`server/`, `networking/`)
 
-`GameState.to_dict()` und `Card.to_dict()` liefern immer die volle Wahrheit,
-auch für noch verdeckte Kärtchen - das ist für Savegames/Debugging/Tests
-richtig so. Die Netzwerkschicht muss vor jedem Versand an einen Client eine
-eigene Filterfunktion anwenden, die bei jedem Kärtchen mit
-`state == STATE_HIDDEN` `content_type`/`content_ref`/`group_id` entfernt.
-Da kein Kärtchen einem Spieler privat gehört, ist diese gefilterte Sicht für
-alle Spieler identisch - anders als z. B. verdeckte Handkarten in anderen
-Spielen, die abhängig vom Betrachter unterschiedlich gefiltert werden
-müssten.
+```
+Client ──{"type":"action", "position": N}──▶ GameServer
+                                                 │
+                                       RoomManager.find_room_for_peer()
+                                                 │
+                                        Room.try_flip_card(peer_id, N)
+                                                 │
+                                 Rules.validate() / Rules.apply()  (derselbe Code wie lokal)
+                                                 │
+                                 HolidayMemoryStateFilter.filter_hidden_cards()
+                                                 │
+Client ◀──{"type":"state_update", "state":..., "events":...}── GameServer (an alle im Room)
+```
+
+* `networking/state_filter.gd` (`HolidayMemoryStateFilter`) - die einzige
+  Stelle, die `GameState.to_dict()`/`Card.to_dict()`s volle Wahrheit vor
+  dem Versand kürzt: jedes Kärtchen mit `state == STATE_HIDDEN` verliert
+  `content_type`/`content_ref`/`group_id` (Entwicklungsauftrag §26). Da
+  kein Kärtchen einem Spieler privat gehört, ist diese gefilterte Sicht
+  für alle Spieler identisch - ein einziger gefilterter Broadcast pro
+  Update, kein Filtern pro Empfänger (anders als z. B. verdeckte
+  Handkarten in Color Party).
+* `server/rooms/room.gd` (`Room`) - eine Partie Lebenszyklus: Lobby →
+  Playing → Finished → (`play_again` | `return_to_lobby`) → Lobby ...
+  `peer_id` ist `player_id` (kleine, vertraute Spielerzahl pro Room,
+  gleiche Vereinfachung wie bei Color Party). Keine
+  rundenübergreifende `GameMatch`-Schicht - jede Partie ist unabhängig,
+  Scores starten immer bei 0.
+* `server/rooms/room_manager.gd` (`RoomManager`) - verwaltet `room_id ->
+  Room`, generiert kurze, vorlesbare Join-Codes (Alphabet ohne 0/O/1/I).
+* `server/game_server.gd` (`GameServer`) - die einzige Stelle mit echtem
+  Socket-Code: `TCPServer` + `WebSocketPeer.accept_stream()` pro
+  Verbindung, kein High-Level-RPC. Dispatcht rohe `{"type": ...}`-
+  Nachrichten (`create_room`, `join_room`, `configure_game`,
+  `start_game`, `action`, `play_again`, `return_to_lobby`) an
+  Room/RoomManager.
+* `server/main.gd` - CLI-Einstiegspunkt (`--port=`/`--bind=`, Default
+  Port 9081), pollt den Server jeden Frame über `SceneTree._process()`.
+
+**Bewusst nicht im MVP:** Reconnect nach Verbindungsabbruch (Color Party
+dokumentiert das selbst als "funktioniert grundlegend, aber
+überarbeitungsbedürftig" - für dieses MVP erst recht kein Ziel).
 
 ## Tests (`tests/`)
 
@@ -174,6 +228,10 @@ reicht für die Regelmenge. Ausführung komplett headless über
 * `tests/integration/set_editor_smoke_test.gd` - testet den versteckten
   Set-Editor real: Unlock-Kombination, Gruppe anlegen, Speichern, Datei
   existiert und ist wieder ladbar, Aufräumen danach.
+* `tests/server/test_room.gd` - `Room`s Lebenszyklus ohne Sockets
+  (add_player/configure/start/try_flip_card/play_again/return_to_lobby)
+* `tests/server/test_room_manager.gd` - Join-Code-Format, Room voll,
+  Host-Nachfolge beim Verlassen, ohne Sockets
 
 ## Client (`client/`, Phase 3+4 - lokales Hotseat-Spiel)
 
@@ -198,6 +256,8 @@ der JSON-Loader nach `assets/content/` - keine zweite Content-Pipeline.
 
 ## Noch nicht implementiert
 
-Server (Rooms, WebSocket-Protokoll), Lobby/Set-Auswahl durch den Host,
-Online-Multiplayer, Animationen, echte Bild-Assets, Windows-/Web-Export.
-Siehe README "Projektstatus" für die geplante Reihenfolge.
+Der eigentliche Online-Client (Netzwerk-Verbindung, Lobby-UI, Senden von
+`FlipCardAction`s über WebSocket statt direkt an `LocalGameController`) -
+der Server existiert und ist getestet, aber noch kein Godot-Client spricht
+mit ihm. Dazu: echte Bild-Assets, Windows-/Web-Export. Siehe README
+"Projektstatus" für die geplante Reihenfolge.
