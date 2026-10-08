@@ -33,4 +33,18 @@ cd "$REPO_DIR" || exit 2
 # until the project is (re)imported - headless --script alone doesn't rescan.
 "$GODOT_BIN" --headless --import >/dev/null 2>&1
 
-"$GODOT_BIN" --headless --path . --script res://tests/test_runner.gd 2>&1 | grep -E "Passed:|FAIL:|SCRIPT ERROR|Parse Error"
+fail=0
+
+echo "=== rules (test_runner) ==="
+if ! "$GODOT_BIN" --headless --path . --script res://tests/test_runner.gd 2>&1 | grep -E "Passed:|FAIL:|SCRIPT ERROR|Parse Error"; then
+	fail=1
+fi
+
+for t in main_local_smoke_test; do
+	echo "=== $t ==="
+	out="$("$GODOT_BIN" --headless --path . --script "res://tests/integration/$t.gd" 2>&1)"
+	echo "$out" | grep -E "PASS|FAIL|SCRIPT ERROR|Parse Error"
+	echo "$out" | grep -q "^PASS$" || fail=1
+done
+
+exit $fail
