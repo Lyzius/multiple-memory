@@ -40,7 +40,7 @@ if ! "$GODOT_BIN" --headless --path . --script res://tests/test_runner.gd 2>&1 |
 	fail=1
 fi
 
-for t in main_local_smoke_test; do
+for t in main_local_smoke_test set_editor_smoke_test; do
 	echo "=== $t ==="
 	out="$("$GODOT_BIN" --headless --path . --script "res://tests/integration/$t.gd" 2>&1)"
 	echo "$out" | grep -E "PASS|FAIL|SCRIPT ERROR|Parse Error"
