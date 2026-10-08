@@ -18,5 +18,6 @@ builds/
 .DS_Store
 Thumbs.db
 
-# Claude Code - per-machine local overrides (machine-specific Godot path etc.)
+# Claude Code - per-machine local overrides and runtime state
 .claude/settings.local.json
+.claude/scheduled_tasks.lock
