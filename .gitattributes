@@ -1,0 +1,4 @@
+# Shell scripts and the deploy settings they source run under bash -
+# never CRLF, whatever the checkout platform.
+*.sh text eol=lf
+*.env text eol=lf
