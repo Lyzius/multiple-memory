@@ -23,11 +23,12 @@ func _initialize() -> void:
 
 	var first_row: Dictionary = main._player_rows[0]
 	var name_field: LineEdit = first_row["name"]
-	var color_option: OptionButton = first_row["color"]
+	var color_picker: PlayerColorPicker = first_row["color"]
 	name_field.text = "Lyzius"
-	var yellow_index: int = main.PLAYER_COLOR_NAMES.find("Gelb")
-	color_option.selected = yellow_index
-	main._check_editor_unlock()
+	var yellow_index: int = GameColors.PLAYER_COLOR_NAMES.find("Gelb")
+	# Pick the color the way a click on the picker's list entry would.
+	var color_list: VBoxContainer = color_picker._list_panel.get_child(0)
+	(color_list.get_child(yellow_index) as Button).pressed.emit()
 
 	if not unlock_button.visible:
 		print("FAIL: entering the unlock name+color combo must reveal the editor button")

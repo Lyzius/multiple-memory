@@ -21,8 +21,8 @@ lokal und als serverautoritatives Online-Multiplayer-Spiel.
 
 Aktuell existiert der **Game Core** mit vollständiger Testsuite, ein
 **vollständiges lokales Hotseat-Spiel** (`client/`) mit Setup-Bildschirm,
-Flip-Animation, HUD und Game-Over-Anzeige, und ein **Server** (`server/`,
-`networking/`) mit Room/RoomManager und rohem JSON-über-WebSocket-Protokoll.
+Flip-Animation, HUD und Game-Over-Anzeige, und ein **Server** (`server/`)
+mit Room/RoomManager und rohem JSON-über-WebSocket-Protokoll.
 Was noch fehlt: der eigentliche Online-Client (Phase 6 - der Server lässt
 sich schon jetzt mit einem beliebigen WebSocket-Testclient ansprechen, nur
 Holiday Memorys eigener Godot-Client spricht noch nicht mit ihm), sowie
@@ -30,15 +30,20 @@ Exports.
 
 ## Abhängigkeiten (Git-Submodule)
 
-Der Game Core liegt nicht komplett in diesem Repo - zwei Submodule bringen
-Code mit, der projektübergreifend geteilt wird bzw. der einzige Ort ist, an
-dem dieser Code existiert:
+Dieses Repo ist nur die Schnittstelle zwischen dem allgemeinen Design und
+dem Spiel selbst (Szenen, Client-Glue, Socket-Server, Tests) - aufgebaut
+analog zu `apps/color-party`. Alles andere kommt aus zwei Submodulen:
 
-* `addons/shared` - generischer, spielunabhängiger Code (Networking-
-  Grundbausteine, `SeededRng`, `GameAction`-Basisklasse, Test-Framework)
-* `addons/holiday_memory` - dieses Spiels eigener Game Core
-  (`GameState`/`Rules`/`Card`/Content-Modell/Actions/Events) - **die
-  einzige Kopie**, nicht nur eine Referenz
+* `addons/shared` → `../../general` - alles Spielunabhängige, für jede App
+  gleich: Networking-Grundbausteine, `SeededRng`, `GameAction`-Basisklasse,
+  `Room`/`RoomManager`-Basisklassen, Test-Framework, `GameColors` und die
+  UI-Bausteine (`BlinkingTitle`, `PlayerColorPicker`, `PlayerBar`,
+  `EndGameDialog`, ...)
+* `addons/holiday_memory` → `../../games/holiday-memory` - alles
+  Spielspezifische (`GameState`/`Rules`/`Card`/Content-Modell/Actions/
+  Events, `HolidayMemoryStateFilter`, `HolidayMemoryRoom`/
+  `HolidayMemoryRoomManager`) - **die einzige Kopie**, nicht nur eine
+  Referenz
 
 Nach einem frischen Clone:
 

@@ -33,7 +33,10 @@ func _initialize() -> void:
 	start_button.pressed.emit()
 
 	var board_view: BoardView = main.get_node("GamePanel/BoardView")
-	var hud_box: HBoxContainer = main.get_node("GamePanel/HudBox")
+	var player_bar: PlayerBar = main._player_bar
+	# PlayerBar swaps its entries via queue_free() - let that settle before
+	# counting them.
+	await process_frame
 
 	if setup_panel.visible or not game_panel.visible:
 		print("FAIL: starting a game must switch from the setup panel to the game panel")
@@ -41,8 +44,8 @@ func _initialize() -> void:
 	if board_view.get_child_count() == 0:
 		print("FAIL: board_view has no card views after starting a game")
 		ok = false
-	if hud_box.get_child_count() != 2:
-		print("FAIL: the HUD must show exactly one entry per player (default 2)")
+	if player_bar.get_child_count() != 2:
+		print("FAIL: the player bar must show exactly one entry per player (default 2)")
 		ok = false
 
 	var controller: LocalGameController = main._controller
@@ -106,18 +109,23 @@ func _initialize() -> void:
 				card_view.pressed.emit()
 				await create_timer(0.3).timeout
 
-	if not main._game_over_box.visible:
-		print("FAIL: the game-over panel must appear once every group is matched")
+	if main._end_dialog == null or not main._end_dialog.visible:
+		print("FAIL: the end-of-game dialog must appear once every group is matched")
 		ok = false
-	var finisher_label: Label = main._hud_labels[sweeper]
-	if not finisher_label.text.ends_with(str(positions_by_group.size())):
-		print("FAIL: the HUD score must reflect every group the sweeping player found (expected %d), got '%s'" % [positions_by_group.size(), finisher_label.text])
+	var sweeper_index := -1
+	for i in range(state.players.size()):
+		if state.players[i].id == sweeper:
+			sweeper_index = i
+	# Each PlayerBar entry is a name label with the status (score) label below.
+	var finisher_status: Label = player_bar.get_child(sweeper_index).get_child(1)
+	if not finisher_status.text.begins_with(str(positions_by_group.size())):
+		print("FAIL: the player bar score must reflect every group the sweeping player found (expected %d), got '%s'" % [positions_by_group.size(), finisher_status.text])
 		ok = false
 
-	var play_again_button: Button = main.get_node("GamePanel/GameOverBox/PlayAgainButton")
-	play_again_button.pressed.emit()
-	if main._game_over_box.visible:
-		print("FAIL: 'play again' must hide the game-over panel and start a fresh game")
+	if main._end_dialog != null:
+		main._end_dialog._advance_button.pressed.emit()
+	if main._end_dialog != null:
+		print("FAIL: 'play again' must close the end-of-game dialog and start a fresh game")
 		ok = false
 	if main._controller.state.phase != GameState.Phase.PLAYING:
 		print("FAIL: 'play again' must leave the game in the PLAYING phase")

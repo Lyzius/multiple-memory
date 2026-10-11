@@ -2,19 +2,16 @@
 ## the one LocalGameController for the app's whole lifetime, switches
 ## between the setup screen, the game screen and the content-set editor,
 ## and reflects Game Core events onto the board, the HUD and the
-## game-over panel. No rule knowledge here beyond which event type maps to
-## which UI update.
+## end-of-game dialog. No rule knowledge here beyond which event type maps
+## to which UI update.
+##
+## Everything that should look the same across all games comes from
+## addons/shared (GameColors, BlinkingTitle, PlayerColorPicker, PlayerBar,
+## EndGameDialog) - this script only feeds those components with Holiday
+## Memory's own data (names, scores, who is on turn).
 extends Control
 
-const PLAYER_COLOR_NAMES := ["Rot", "Blau", "Grün", "Gelb", "Lila", "Orange"]
-const PLAYER_COLOR_VALUES := {
-	"Rot": Color(0.9, 0.25, 0.25),
-	"Blau": Color(0.3, 0.5, 0.95),
-	"Grün": Color(0.25, 0.75, 0.3),
-	"Gelb": Color(0.85, 0.75, 0.1),
-	"Lila": Color(0.65, 0.35, 0.85),
-	"Orange": Color(0.95, 0.55, 0.15),
-}
+const TITLE_TEXT := "Holiday Memory"
 
 # Undocumented access to the content-set editor: enter this name with this
 # color on any player row in the setup screen.
@@ -34,13 +31,9 @@ const MISS_REVEAL_DELAY := 0.9
 @onready var _editor_unlock_button: Button = $SetupPanel/EditorUnlockButton
 
 @onready var _game_panel: Control = $GamePanel
-@onready var _hud_box: HBoxContainer = $GamePanel/HudBox
 @onready var _last_event_label: Label = $GamePanel/LastEventLabel
 @onready var _board_view: BoardView = $GamePanel/BoardView
 @onready var _back_to_setup_button: Button = $GamePanel/BackToSetupButton
-@onready var _game_over_box: VBoxContainer = $GamePanel/GameOverBox
-@onready var _results_label: Label = $GamePanel/GameOverBox/ResultsLabel
-@onready var _play_again_button: Button = $GamePanel/GameOverBox/PlayAgainButton
 
 @onready var _set_editor_panel: Control = $SetEditorPanel
 @onready var _editor_set_id_field: LineEdit = $SetEditorPanel/IdAndName/SetIdField
@@ -53,9 +46,11 @@ const MISS_REVEAL_DELAY := 0.9
 
 var _controller: LocalGameController
 var _available_sets: Array[ContentSet] = []
-var _hud_labels: Dictionary = {}  # player_id -> Label
-var _player_colors: Dictionary = {}  # player_id -> color name, set at game start
-var _player_rows: Array = []  # [{name: LineEdit, color: OptionButton}, ...]
+var _title: BlinkingTitle
+var _player_bar: PlayerBar
+var _end_dialog: EndGameDialog  # null while no end-of-game dialog is showing
+var _player_colors: Dictionary = {}  # player_id -> GameColors.PLAYER_COLORS index, set at game start
+var _player_rows: Array = []  # [{name: LineEdit, color: PlayerColorPicker}, ...]
 var _game_generation := 0  # bumped on every _start_game(), guards delayed hides below
 
 # Remembered from the last successful start, so "Play again" can reuse the
@@ -72,11 +67,23 @@ func _ready() -> void:
 	_player_count_spinbox.value_changed.connect(_on_player_count_changed)
 	_start_button.pressed.connect(_on_start_pressed)
 	_back_to_setup_button.pressed.connect(_show_setup)
-	_play_again_button.pressed.connect(_on_play_again_pressed)
 	_editor_unlock_button.pressed.connect(_show_set_editor)
 	_editor_add_group_button.pressed.connect(_on_add_group_row_pressed)
 	_editor_save_button.pressed.connect(_on_editor_save_pressed)
 	_editor_back_button.pressed.connect(_show_setup)
+
+	_title = BlinkingTitle.new()
+	_title.setup(TITLE_TEXT, GameColors.PLAYER_COLORS)
+	# A plain Control doesn't report its letters' size to the surrounding
+	# VBoxContainer - reserve the title's row explicitly.
+	_title.custom_minimum_size = Vector2(0, _title.font_size * 1.5)
+	_setup_panel.add_child(_title)
+	_setup_panel.move_child(_title, 0)
+
+	_player_bar = PlayerBar.new()
+	_player_bar.alignment = FlowContainer.ALIGNMENT_CENTER
+	_game_panel.add_child(_player_bar)
+	_game_panel.move_child(_player_bar, 0)
 
 	_refresh_available_sets()
 	_rebuild_player_name_fields(int(_player_count_spinbox.value))
@@ -89,6 +96,7 @@ func _refresh_available_sets() -> void:
 		_content_set_option.add_item(set.name)
 
 func _show_setup() -> void:
+	_close_end_dialog()
 	_set_editor_panel.visible = false
 	_game_panel.visible = false
 	_setup_panel.visible = true
@@ -110,15 +118,13 @@ func _rebuild_player_name_fields(count: int) -> void:
 		name_field.placeholder_text = "Spieler %d" % (i + 1)
 		name_field.size_flags_horizontal = SIZE_EXPAND_FILL
 		name_field.text_changed.connect(func(_t): _check_editor_unlock())
-		var color_option := OptionButton.new()
-		for color_name in PLAYER_COLOR_NAMES:
-			color_option.add_item(color_name)
-		color_option.selected = i % PLAYER_COLOR_NAMES.size()
-		color_option.item_selected.connect(func(_i): _check_editor_unlock())
+		var color_picker := PlayerColorPicker.new()
+		color_picker.setup("Farbe", i % GameColors.PLAYER_COLORS.size())
+		color_picker.color_selected.connect(func(_i): _check_editor_unlock())
 		row.add_child(name_field)
-		row.add_child(color_option)
+		row.add_child(color_picker)
 		_player_names_box.add_child(row)
-		_player_rows.append({"name": name_field, "color": color_option})
+		_player_rows.append({"name": name_field, "color": color_picker})
 	_check_editor_unlock()
 
 func _check_editor_unlock() -> void:
@@ -126,8 +132,8 @@ func _check_editor_unlock() -> void:
 		return
 	for row in _player_rows:
 		var name_field: LineEdit = row["name"]
-		var color_option: OptionButton = row["color"]
-		var color_name: String = PLAYER_COLOR_NAMES[color_option.selected]
+		var color_picker: PlayerColorPicker = row["color"]
+		var color_name: String = GameColors.PLAYER_COLOR_NAMES[color_picker.selected_index()]
 		if name_field.text.strip_edges() == EDITOR_UNLOCK_NAME and color_name == EDITOR_UNLOCK_COLOR:
 			_editor_unlock_button.visible = true
 			return
@@ -142,11 +148,11 @@ func _on_start_pressed() -> void:
 	for i in range(_player_rows.size()):
 		var row: Dictionary = _player_rows[i]
 		var name_field: LineEdit = row["name"]
-		var color_option: OptionButton = row["color"]
+		var color_picker: PlayerColorPicker = row["color"]
 		var id := i + 1
 		player_ids.append(id)
 		player_names[id] = name_field.text if name_field.text != "" else name_field.placeholder_text
-		player_colors[id] = PLAYER_COLOR_NAMES[color_option.selected]
+		player_colors[id] = color_picker.selected_index()
 
 	var error := _start_game(set, player_ids, player_names, player_colors)
 	if error != "":
@@ -174,11 +180,13 @@ func _start_game(set: ContentSet, player_ids: Array, player_names: Dictionary, p
 	_setup_panel.visible = false
 	_set_editor_panel.visible = false
 	_game_panel.visible = true
-	_game_over_box.visible = false
+	_close_end_dialog()
 
 	var card_count: int = _controller.state.cards.size()
 	_board_view.build(card_count, _columns_for(card_count))
-	# _update_hud() already ran once via the GameStartedEvent handler above.
+	# The GameStartedEvent handler already filled the player bar once, but
+	# before this game's colors were known - redo it with them.
+	_refresh_player_bar()
 	return ""
 
 func _columns_for(card_count: int) -> int:
@@ -208,8 +216,6 @@ func _on_event(event: GameEvent) -> void:
 	if event is GameStartedEvent:
 		var starter: PlayerState = _controller.state.get_player(event.starting_player_id)
 		_last_event_label.text = "%s beginnt." % starter.display_name
-		_rebuild_hud_labels()
-		return
 	elif event is CardFlippedEvent:
 		_board_view.show_revealed(event.position, event.content_type, event.content_ref)
 	elif event is CardsHiddenAgainEvent:
@@ -226,54 +232,71 @@ func _on_event(event: GameEvent) -> void:
 		_last_event_label.text += " %s ist am Zug." % next.display_name
 	elif event is GameFinishedEvent:
 		_show_game_finished(event)
-		_refresh_hud()
-		return
 
-	_refresh_hud()
+	_refresh_player_bar()
 
-## Called exactly once per game start (via GameStartedEvent) - creates one
-## persistent Label per player. Every other event only calls _refresh_hud()
-## below, which updates those same Labels in place: a single flip can emit
-## several events back to back within one frame, and recreating nodes on
-## each of them would leave stale queue_free()'d siblings around until the
-## next frame actually processes them.
-func _rebuild_hud_labels() -> void:
-	for child in _hud_box.get_children():
-		child.free()
-	_hud_labels.clear()
-	for player in _controller.state.players:
-		var label := Label.new()
-		_hud_box.add_child(label)
-		_hud_labels[player.id] = label
-	_refresh_hud()
+## Who is on turn shows in their own color, everyone else neutral; once
+## the game is over, everyone does. The score line below each name is the
+## only Holiday-Memory-specific part - the format is PlayerBar's.
+func _refresh_player_bar() -> void:
+	var state: GameState = _controller.state
+	var playing: bool = state.phase == GameState.Phase.PLAYING
+	var current_id: int = state.current_player_id() if playing else -1
+	var entries: Array = []
+	for player in state.players:
+		entries.append({
+			"name": player.display_name,
+			"color": _player_color(player.id),
+			"highlighted": not playing or player.id == current_id,
+			"status_text": _score_text(player.score),
+		})
+	_player_bar.update(entries)
 
-func _refresh_hud() -> void:
-	var current_id: int = _controller.state.current_player_id() if _controller.state.phase == GameState.Phase.PLAYING else -1
-	for player in _controller.state.players:
-		var label: Label = _hud_labels[player.id]
-		var marker: String = "▶ " if player.id == current_id else ""
-		label.text = "%s%s: %d" % [marker, player.display_name, player.score]
-		var color_name: String = _player_colors.get(player.id, "")
-		label.add_theme_color_override("font_color", PLAYER_COLOR_VALUES.get(color_name, Color.WHITE))
+func _player_color(player_id: int) -> Color:
+	return GameColors.PLAYER_COLORS[_player_colors.get(player_id, 0)]
+
+func _score_text(score: int) -> String:
+	return "1 Gruppe" if score == 1 else "%d Gruppen" % score
 
 func _show_game_finished(event: GameFinishedEvent) -> void:
-	var lines: Array = []
-	for player in _controller.state.players:
-		lines.append("%s: %d" % [player.display_name, player.score])
-	var result_text := "\n".join(lines)
-
 	if event.winner_ids.size() == 1:
 		var winner: PlayerState = _controller.state.get_player(event.winner_ids[0])
-		result_text += "\n\n%s gewinnt!" % winner.display_name
+		_last_event_label.text = "Spiel beendet. %s gewinnt!" % winner.display_name
 	else:
 		var names: Array = []
 		for pid in event.winner_ids:
 			names.append(_controller.state.get_player(pid).display_name)
-		result_text += "\n\nUnentschieden zwischen %s" % ", ".join(names)
+		_last_event_label.text = "Spiel beendet. Unentschieden zwischen %s." % ", ".join(names)
 
-	_results_label.text = result_text
-	_last_event_label.text = "Spiel beendet."
-	_game_over_box.visible = true
+	# Most groups first; equal scores keep their seating order.
+	var players: Array = _controller.state.players
+	var order: Array = range(players.size())
+	order.sort_custom(func(a: int, b: int) -> bool:
+		if players[a].score != players[b].score:
+			return players[a].score > players[b].score
+		return a < b
+	)
+	var ranked: Array = []
+	for i in order:
+		var player: PlayerState = players[i]
+		ranked.append({"name": player.display_name, "color": _player_color(player.id), "score_text": _score_text(player.score)})
+
+	_close_end_dialog()
+	_end_dialog = EndGameDialog.new()
+	add_child(_end_dialog)
+	# Hotseat: everyone shares this one screen, so the consensus vote the
+	# dialog is built around is a single click here.
+	_end_dialog.setup("Spielende", ranked, "Noch ein Spiel (%d/%d)", 1, true, "Zurück zum Setup")
+	_end_dialog.advance_pressed.connect(_on_play_again_pressed)
+	_end_dialog.back_to_lobby_pressed.connect(_show_setup)
+
+## queue_free() rather than free(): this runs from inside the dialog's own
+## button handlers, which still touch the dialog after emitting.
+func _close_end_dialog() -> void:
+	if _end_dialog != null:
+		_end_dialog.visible = false
+		_end_dialog.queue_free()
+		_end_dialog = null
 
 # ---------------------------------------------------------------------------
 # Content-set editor (hidden feature, see EDITOR_UNLOCK_NAME/_COLOR above).

@@ -63,11 +63,6 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 8
 
-[node name="HudBox" type="HBoxContainer" parent="GamePanel"]
-layout_mode = 2
-theme_override_constants/separation = 24
-alignment = 1
-
 [node name="LastEventLabel" type="Label" parent="GamePanel"]
 layout_mode = 2
 horizontal_alignment = 1
@@ -83,19 +78,6 @@ script = ExtResource("2")
 [node name="BackToSetupButton" type="Button" parent="GamePanel"]
 layout_mode = 2
 text = "Einstellungen ändern"
-
-[node name="GameOverBox" type="VBoxContainer" parent="GamePanel"]
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="ResultsLabel" type="Label" parent="GamePanel/GameOverBox"]
-layout_mode = 2
-horizontal_alignment = 1
-
-[node name="PlayAgainButton" type="Button" parent="GamePanel/GameOverBox"]
-layout_mode = 2
-text = "Nochmal mit gleichen Einstellungen"
 
 [node name="SetEditorPanel" type="VBoxContainer" parent="."]
 visible = false

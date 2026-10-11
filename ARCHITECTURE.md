@@ -2,13 +2,17 @@
 
 ## Überblick
 
-Das Projekt ist in drei unabhängige Bereiche geteilt:
+Dieses Repo ist nur die Schnittstelle zwischen dem allgemeinen Design
+(`addons/shared`) und dem Spiel selbst (`addons/holiday_memory`) - gleicher
+Aufbau wie `apps/color-party`:
 
 ```
-addons/holiday_memory/  Game Core   - engine-unabhängige Spiellogik (reines GDScript, RefCounted)
-addons/shared/          Geteilt      - spielunabhängiger Code (Rng/Action-Basisklasse/Protokoll/Tests)
-client/                  Client       - Rendering, UI, Input, Animation
-server/, networking/     Server       - Rooms, Verbindungen, autoritativer Game Core
+addons/shared/          Allgemein    - alles Spielunabhängige (Rng/Action-Basisklasse/Protokoll/
+                                       Room-Basisklassen/Tests, GameColors + UI-Bausteine)
+addons/holiday_memory/  Spiel        - Game Core (reines GDScript, RefCounted), State-Filter,
+                                       HolidayMemoryRoom/-RoomManager
+client/                  Client       - Szenen, Board-Rendering, Verdrahtung Spiel <-> UI-Bausteine
+server/                  Server       - Socket-Code, dispatcht an HolidayMemoryRoom/-RoomManager
 ```
 
 **Der Game Core darf nicht von Client oder Server abhängen.** Keine der
@@ -155,7 +159,7 @@ Es gibt daher keinen über mehrere Züge hinweg persistenten Teil-Treffer-
 Zustand. Punktewertung: 1 Punkt pro vollständig gefundener Gruppe. Bei
 Punktegleichstand am Spielende gibt es mehrere Sieger (`winner_ids`).
 
-## Server (`server/`, `networking/`)
+## Server (`server/`, `addons/holiday_memory/server/`)
 
 ```
 Client ──{"type":"action", "position": N}──▶ GameServer
@@ -171,7 +175,8 @@ Client ──{"type":"action", "position": N}──▶ GameServer
 Client ◀──{"type":"state_update", "state":..., "events":...}── GameServer (an alle im Room)
 ```
 
-* `networking/state_filter.gd` (`HolidayMemoryStateFilter`) - die einzige
+* `addons/holiday_memory/state_filter.gd` (`HolidayMemoryStateFilter`,
+  liegt im Spielpaket wie Color Partys `ColorPartyStateFilter`) - die einzige
   Stelle, die `GameState.to_dict()`/`Card.to_dict()`s volle Wahrheit vor
   dem Versand kürzt: jedes Kärtchen mit `state == STATE_HIDDEN` verliert
   `content_type`/`content_ref`/`group_id` (Entwicklungsauftrag §26). Da
@@ -179,14 +184,18 @@ Client ◀──{"type":"state_update", "state":..., "events":...}── GameSer
   für alle Spieler identisch - ein einziger gefilterter Broadcast pro
   Update, kein Filtern pro Empfänger (anders als z. B. verdeckte
   Handkarten in Color Party).
-* `server/rooms/room.gd` (`Room`) - eine Partie Lebenszyklus: Lobby →
+* `addons/holiday_memory/server/holiday_memory_room.gd`
+  (`HolidayMemoryRoom`, erweitert das allgemeine `Room` aus
+  `addons/shared/server/room.gd`) - eine Partie Lebenszyklus: Lobby →
   Playing → Finished → (`play_again` | `return_to_lobby`) → Lobby ...
   `peer_id` ist `player_id` (kleine, vertraute Spielerzahl pro Room,
   gleiche Vereinfachung wie bei Color Party). Keine
   rundenübergreifende `GameMatch`-Schicht - jede Partie ist unabhängig,
   Scores starten immer bei 0.
-* `server/rooms/room_manager.gd` (`RoomManager`) - verwaltet `room_id ->
-  Room`, generiert kurze, vorlesbare Join-Codes (Alphabet ohne 0/O/1/I).
+* `addons/holiday_memory/server/holiday_memory_room_manager.gd`
+  (`HolidayMemoryRoomManager`, erweitert das allgemeine `RoomManager`) -
+  verwaltet `room_id -> Room`; die kurzen, vorlesbaren Join-Codes
+  (Alphabet ohne 0/O/1/I) kommen aus der Basisklasse.
 * `server/game_server.gd` (`GameServer`) - die einzige Stelle mit echtem
   Socket-Code: `TCPServer` + `WebSocketPeer.accept_stream()` pro
   Verbindung, kein High-Level-RPC. Dispatcht rohe `{"type": ...}`-
@@ -202,8 +211,8 @@ dokumentiert das selbst als "funktioniert grundlegend, aber
 
 ## Tests (`tests/`)
 
-Kein externes Testaddon - ein ~40-Zeilen-Runner (`tests/test_framework.gd`)
-reicht für die Regelmenge. Ausführung komplett headless über
+Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
+`addons/shared/tests/test_framework.gd`) reicht für die Regelmenge. Ausführung komplett headless über
 `tests/test_runner.gd` als `SceneTree`-Skript, siehe README.
 
 * `tests/rules/test_game_setup.gd` - Validierung und Determinismus von
@@ -244,12 +253,20 @@ nie eine folgende Aktion. `client/main.gd` ist die einzige Stelle, die
 Events auf Board-, HUD- und Game-Over-Updates abbildet; es schaltet
 zwischen drei Panels um: Setup (Spieleranzahl/-namen/-farben,
 Content-Set-Auswahl), Spiel (Board + HUD + "was ist gerade passiert") und
-Game-Over (Endstand, Sieger, "nochmal spielen" mit identischer
-Konfiguration).
+Set-Editor; am Spielende legt sich der Spielende-Dialog darüber (Rangliste,
+"Noch ein Spiel" mit identischer Konfiguration, "Zurück zum Setup").
+
+Alles, was über alle Spiele hinweg gleich aussehen soll, baut `main.gd`
+nicht selbst, sondern nimmt es aus `addons/shared`: Titel
+(`BlinkingTitle`), Farbwahl pro Spieler (`PlayerColorPicker` mit
+`GameColors.PLAYER_COLORS`), die HUD (`PlayerBar`) und den Spielende-Dialog
+(`EndGameDialog`). Spielspezifisch bleibt hier nur, WAS darin steht
+(Punktetext "n Gruppen", Sortierung der Rangliste, wer am Zug ist).
 
 Farbe ist rein eine Client-Angelegenheit (nicht Teil von `PlayerState`/
-`GameState`) - sie hat keine Spielregel-Bedeutung, nur Anzeigewert in der
-HUD. Ein versteckter Set-Editor (Zugang: Spielername "Lyzius" + Farbe
+`GameState`) - sie hat keine Spielregel-Bedeutung, nur Anzeigewert, und
+wird wie in `Room.player_colors` als Index in `GameColors.PLAYER_COLORS`
+geführt. Ein versteckter Set-Editor (Zugang: Spielername "Lyzius" + Farbe
 "Gelb" im Setup) baut ein `ContentSet` mit genau einer Bild- und einer
 Text-Rolle zusammen und schreibt es über dieselbe `to_dict()`-Struktur wie
 der JSON-Loader nach `assets/content/` - keine zweite Content-Pipeline.
