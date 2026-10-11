@@ -1,18 +1,18 @@
 ## The only place in this project with real socket code. Low-level
 ## TCPServer + WebSocketPeer per connection (no Godot high-level RPC),
 ## same approach Color Party proved out. Dispatches raw {"type": ...}
-## messages to Room/RoomManager, which know nothing about sockets.
+## messages to HolidayMemoryRoom/HolidayMemoryRoomManager, which know nothing about sockets.
 class_name GameServer
 extends RefCounted
 
-var room_manager: RoomManager
+var room_manager: HolidayMemoryRoomManager
 
 var _tcp := TCPServer.new()
 var _peers: Dictionary = {}  # peer_id -> WebSocketPeer
 var _next_peer_id := 1
 
 func _init(content_sets: Array[ContentSet]) -> void:
-	room_manager = RoomManager.new(content_sets)
+	room_manager = HolidayMemoryRoomManager.new(content_sets)
 
 func start(port: int, bind_address: String = "*") -> int:
 	return _tcp.listen(port, bind_address)
@@ -55,7 +55,7 @@ func _send(peer_id: int, message: Dictionary) -> void:
 	if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		ws.send_text(NetworkProtocol.encode(message))
 
-func _broadcast_room(room: Room, message: Dictionary) -> void:
+func _broadcast_room(room: HolidayMemoryRoom, message: Dictionary) -> void:
 	for pid in room.player_order:
 		_send(pid, message)
 
@@ -86,8 +86,8 @@ func _handle_create_room(peer_id: int, data: Dictionary) -> void:
 	if name == "":
 		_send(peer_id, {"type": "error", "reason": "invalid_player_name"})
 		return
-	var color: String = str(data.get("color", ""))
-	var room := room_manager.create_room(peer_id, name, color)
+	var color_index: int = int(data.get("color", 0))
+	var room := room_manager.create_room(peer_id, name, color_index)
 	_send(peer_id, {"type": "room_created", "room_id": room.id, "player_id": peer_id, "protocol_version": NetworkProtocol.PROTOCOL_VERSION})
 	_broadcast_lobby(room)
 
@@ -97,12 +97,12 @@ func _handle_join_room(peer_id: int, data: Dictionary) -> void:
 	if name == "":
 		_send(peer_id, {"type": "error", "reason": "invalid_player_name"})
 		return
-	var color: String = str(data.get("color", ""))
-	var result := room_manager.join_room(room_id, peer_id, name, color)
+	var color_index: int = int(data.get("color", 0))
+	var result := room_manager.join_room(room_id, peer_id, name, color_index)
 	if result.has("error"):
 		_send(peer_id, {"type": "error", "reason": result["error"]})
 		return
-	var room: Room = result["room"]
+	var room: HolidayMemoryRoom = result["room"]
 	_send(peer_id, {"type": "room_joined", "room_id": room.id, "player_id": peer_id, "protocol_version": NetworkProtocol.PROTOCOL_VERSION})
 	_broadcast_lobby(room)
 
@@ -171,7 +171,7 @@ func _handle_disconnect(peer_id: int) -> void:
 	if room != null and not room.is_empty():
 		_broadcast_lobby(room)
 
-func _broadcast_lobby(room: Room) -> void:
+func _broadcast_lobby(room: HolidayMemoryRoom) -> void:
 	var players: Array = []
 	for pid in room.player_order:
 		players.append({"id": pid, "name": room.player_names[pid], "color": room.player_colors[pid]})
@@ -189,7 +189,7 @@ func _broadcast_lobby(room: Room) -> void:
 		"config": room.lobby_config(),
 	})
 
-func _broadcast_state(room: Room, message_type: String, events: Array) -> void:
+func _broadcast_state(room: HolidayMemoryRoom, message_type: String, events: Array) -> void:
 	var filtered := HolidayMemoryStateFilter.filter_hidden_cards(room.game_state.to_dict())
 	var events_data: Array = []
 	for e in events:
