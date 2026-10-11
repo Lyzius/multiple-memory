@@ -3,4 +3,4 @@
 	url = ../My Little Games/general
 [submodule "addons/holiday_memory"]
 	path = addons/holiday_memory
-	url = ../My Little Games/game-cores/holiday-memory
+	url = ../My Little Games/games/holiday-memory
