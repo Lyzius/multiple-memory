@@ -19,6 +19,8 @@ extends Control
 # How long a missed set of cards stays face-up before flipping back, so the
 # last-flipped card is actually readable rather than vanishing instantly.
 const MISS_REVEAL_DELAY := 0.9
+# Space the board keeps to the left and right screen edge.
+const BOARD_SIDE_MARGIN := 16
 
 @onready var _setup_panel: Control = $SetupPanel
 @onready var _player_names_box: VBoxContainer = $SetupPanel/PlayerNamesBox
@@ -52,6 +54,7 @@ var _last_player_names: Dictionary = {}
 var _last_player_colors: Dictionary = {}
 
 func _ready() -> void:
+	add_child(ContentScaler.new())
 	_local_controller = LocalGameController.new()
 	_local_controller.event_emitted.connect(_on_event)
 	_controller = _local_controller
@@ -67,6 +70,8 @@ func _ready() -> void:
 	_board_view = BoardView.new()
 	_board_view.card_pressed.connect(_on_card_pressed)
 	_game_screen.board_slot.add_child(_board_view)
+	# On a narrow, upright screen the board uses fewer columns.
+	_game_screen.resized.connect(_fit_board)
 
 	_lobby = OnlineLobbyView.new()
 	_lobby.build_ui()
@@ -207,7 +212,7 @@ func _start_game(set: ContentSet, player_ids: Array, player_names: Dictionary, p
 	_last_player_colors = player_colors
 	_player_colors = player_colors
 
-	_prepare_game_screen()
+	_prepare_game_screen(set.images)
 	_show_only(_game_screen)
 	return ""
 
@@ -231,21 +236,26 @@ func _on_online_game_started(controller: NetworkGameController, player_colors: D
 	_controller = controller
 	_player_colors = player_colors
 
-	_prepare_game_screen()
+	_prepare_game_screen(controller.images)
 	var generation := _game_generation
 	await _lobby.screen.finish_loading()
 	if generation == _game_generation:
 		_show_only(_game_screen)
 
 ## A fresh, fully face-down board for the state the active controller now
-## holds.
-func _prepare_game_screen() -> void:
+## holds. images: the pictures of the set in play (ContentSet.images).
+func _prepare_game_screen(images: Dictionary) -> void:
 	_game_generation += 1
 	_game_screen.close_end_dialog()
+	_board_view.set_images(images)
 	_board_view.build(_controller.state.cards.size())
+	_fit_board()
 	# A local start's GameStartedEvent handler already filled the player
 	# bar, but before this game's colors were known - redo it with them.
 	_refresh_player_bar()
+
+func _fit_board() -> void:
+	_board_view.available_width = _game_screen.size.x - 2 * BOARD_SIDE_MARGIN
 
 ## Online only the player on turn may flip; whatever the server still
 ## rejects simply does not happen.
@@ -282,7 +292,7 @@ func _on_event(event: GameEvent) -> void:
 	elif event is GroupCompletedEvent:
 		for pos in event.positions:
 			var card: Card = _controller.state.get_card(pos)
-			_board_view.show_matched(pos, card.content_ref)
+			_board_view.show_matched(pos, card.content_type, card.content_ref)
 	elif event is GameFinishedEvent:
 		_show_game_finished()
 

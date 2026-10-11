@@ -16,7 +16,7 @@ lokal und als serverautoritatives Online-Multiplayer-Spiel.
 * [x] Phase 4 – Vollständiges lokales Spiel (Setup, HUD, Flip-Animation, Game-Over)
 * [x] Phase 5 – Server (Rooms, WebSocket-Protokoll, Server-Tests ohne Sockets)
 * [x] Phase 6 – Online-Multiplayer (Startscreen/Lobby, Netzwerk-Client, End-to-End-Smoke-Test mit Sockets)
-* [ ] Phase 7 – Browser-Unterstützung
+* [x] Phase 7 – Browser-Unterstützung (Web-Build, Anpassung an Hochkant-Bildschirme)
 * [ ] Phase 8 – Polishing
 
 Aktuell existiert der **Game Core** mit vollständiger Testsuite, ein
@@ -25,8 +25,9 @@ Protokoll, und ein **Client** (`client/`), der online gegen diesen Server
 spielt oder lokal als Hotseat-Spiel auf einem Gerät - Startscreen,
 Warteraum und Spielbildschirm im gemeinsamen Design aus `addons/shared`.
 Die Windows-App kann zusätzlich Content-Sets anlegen, privat oder für alle
-auf dem Server. Was noch fehlt: Exports (Windows/Web), Reconnect nach
-Verbindungsabbruch, echte Bilder.
+auf dem Server - mit echten Bildern, die im Set mitreisen. Der Web-Build
+läuft unter `https://holiday-memory.duckdns.org/`. Was noch fehlt: der
+Windows-Export und Reconnect nach Verbindungsabbruch.
 
 ## Abhängigkeiten (Git-Submodule)
 
@@ -164,9 +165,20 @@ nach jeder Änderung das Projekt hoch und startet den Dienst neu. `status`
 zeigt Zustand und letzte Log-Zeilen, `web` lädt später den Web-Export hoch.
 IP und Schlüssel gehören nicht ins Repo.
 
-## Windows-/Web-Build
+## Web-Build
 
-Noch nicht verfügbar – folgt in Phase 7/8 (siehe Projektstatus oben).
+```bash
+bash tools/rebuild-web.sh
+```
+
+exportiert nach `build/web/` (Export-Vorlagen für die installierte
+Godot-Version müssen vorhanden sein); `deploy.sh web` lädt das Ergebnis
+hoch. Im Browser gibt es keinen Set-Editor - gespielt wird mit den Sets
+des Servers.
+
+## Windows-Build
+
+Noch nicht eingerichtet (kein Export-Preset).
 
 ## Architektur
 

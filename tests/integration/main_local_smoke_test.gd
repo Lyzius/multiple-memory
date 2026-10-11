@@ -132,6 +132,19 @@ func _initialize() -> void:
 				card_view.pressed.emit()
 				await create_timer(0.3).timeout
 
+	# The bundled set has one picture and one text per group.
+	var pictures := 0
+	var texts := 0
+	for card in state.cards:
+		var shown: CardView = board_view.card_at(card.position)
+		if card.content_type == ContentRole.TYPE_IMAGE:
+			pictures += 1 if shown.picture() != null and shown.text == "" else 0
+		else:
+			texts += 1 if shown.picture() == null and shown.text == card.content_ref else 0
+	if pictures != positions_by_group.size() or texts != positions_by_group.size():
+		print("FAIL: every image card must show its picture and every text card its text (%d pictures, %d texts of %d each)" % [pictures, texts, positions_by_group.size()])
+		ok = false
+
 	if game_screen.end_dialog == null or not game_screen.end_dialog.visible:
 		print("FAIL: the end-of-game dialog must appear once every group is matched")
 		ok = false

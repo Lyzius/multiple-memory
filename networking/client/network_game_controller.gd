@@ -31,6 +31,9 @@ signal advance_votes_updated(count: int, total: int)
 ## content here - the server strips it (HolidayMemoryStateFilter).
 var state: GameState
 var my_player_id: int = -1
+## The pictures of the set in play (ContentSet.images) - sent by the server
+## once, right before a Partie starts.
+var images: Dictionary = {}
 
 var _client := NetworkClient.new()
 
@@ -93,6 +96,8 @@ func _on_message(data: Dictionary) -> void:
 		"lobby_update":
 			state = null
 			lobby_updated.emit(data["players"], int(data["host_id"]), data.get("available_sets", []), data.get("config", {}))
+		"game_assets":
+			images = data.get("images", {})
 		"game_started":
 			state = GameState.from_dict(data["state"])
 			game_started.emit()

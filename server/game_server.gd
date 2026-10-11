@@ -47,6 +47,8 @@ func poll() -> void:
 	while _tcp.is_connection_available():
 		var stream := _tcp.take_connection()
 		var ws := WebSocketPeer.new()
+		ws.inbound_buffer_size = NetworkProtocol.MAX_MESSAGE_BYTES
+		ws.outbound_buffer_size = NetworkProtocol.MAX_MESSAGE_BYTES
 		ws.accept_stream(stream)
 		var peer_id := _next_peer_id
 		_next_peer_id += 1
@@ -98,6 +100,8 @@ func _handle_message(peer_id: int, raw: String) -> void:
 			_handle_return_to_lobby(peer_id)
 		"list_content_sets":
 			_handle_list_content_sets(peer_id)
+		"get_content_set":
+			_handle_get_content_set(peer_id, data)
 		"save_content_set":
 			_handle_save_content_set(peer_id, data)
 		"delete_content_set":
@@ -160,6 +164,10 @@ func _handle_start_game(peer_id: int) -> void:
 	if result.has("error"):
 		_send(peer_id, {"type": "error", "reason": result["error"]})
 		return
+	# The set's pictures go out once, ahead of the first state - cards then
+	# only ever refer to them by id. Which pictures a set has is no secret;
+	# where they lie is (see HolidayMemoryStateFilter).
+	_broadcast_room(room, {"type": "game_assets", "images": room.active_set().images})
 	_broadcast_state(room, "game_started", result["events"])
 
 func _handle_action(peer_id: int, data: Dictionary) -> void:
@@ -207,15 +215,26 @@ func _handle_return_to_lobby(peer_id: int) -> void:
 		return
 	_broadcast_lobby(room)
 
-## The public catalog in full - set content is no secret, only where a
-## card lies during a Partie is. "editable" marks what save/delete accept.
+## The public catalog - set content is no secret, only where a card lies
+## during a Partie is. Without the pictures, which would make this one
+## message grow with every set; get_content_set fetches one set in full.
+## "editable" marks what save/delete accept.
 func _handle_list_content_sets(peer_id: int) -> void:
 	var sets: Array = []
 	for set in room_manager.get_content_sets():
 		var set_data := set.to_dict()
+		set_data.erase("images")
 		set_data["editable"] = not _bundled_ids.has(set.id)
 		sets.append(set_data)
 	_send(peer_id, {"type": "content_sets", "sets": sets})
+
+func _handle_get_content_set(peer_id: int, data: Dictionary) -> void:
+	var set_id: String = str(data.get("id", ""))
+	for set in room_manager.get_content_sets():
+		if set.id == set_id:
+			_send(peer_id, {"type": "content_set", "set": set.to_dict()})
+			return
+	_send(peer_id, {"type": "error", "reason": "file_not_found"})
 
 func _is_admin(peer_id: int, data: Dictionary) -> bool:
 	if _admin_token == "":

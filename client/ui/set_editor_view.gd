@@ -10,9 +10,11 @@
 ## Offered in the Windows app only (see is_available()) - whoever runs it
 ## curates what is public; the web build just plays.
 ##
-## Edits the common shape of a set: every group is one picture (for now an
-## emoji) plus one text. Sets with other roles still play fine, they just
-## can't be changed here - see assets/content/README.md for the JSON format.
+## Edits the common shape of a set: every group is one picture (chosen
+## from a file on this computer, stored shrunk inside the set - see
+## ContentImages) plus one text. Sets with other roles still play fine,
+## they just can't be changed here - see assets/content/README.md for the
+## JSON format.
 class_name SetEditorView
 extends Control
 
@@ -24,6 +26,8 @@ const STORAGE_SERVER := "server"
 const BOX_WIDTH := 480
 const GROUPS_HEIGHT := 150
 const PICKER_WIDTH := 280
+const PICTURE_BUTTON_SIZE := Vector2(64, 48)
+const PICTURE_BUTTON_TEXT := "Bild..."
 const MIN_GROUPS := 2
 const REQUEST_TIMEOUT_SECONDS := 5.0
 const ROLE_IMAGE := "image_1"
@@ -36,13 +40,18 @@ const ERROR_MESSAGES := {
 	"invalid_token": "Falsches Server-Passwort.",
 	"set_id_reserved": "Ein mitgeliefertes Set heißt bereits so - bitte einen anderen Namen wählen.",
 	"file_not_found": "Dieses Set gibt es nicht mehr.",
+	"image_not_readable": "Diese Datei lässt sich nicht als Bild lesen.",
+	"image_too_large": "Dieses Bild ist auch verkleinert noch zu groß.",
+	"set_images_too_large": "Die Bilder dieses Sets sind zusammen zu groß - bitte weniger Gruppen.",
 }
 
 var server_url: String = ""
 ## Where the accepted server password is remembered - see _save_password().
 var settings_path: String = "user://settings.cfg"
 
-## Every set that can be edited here: {"set": ContentSet, "storage": String}.
+## Every set that can be edited here: {"set": ContentSet, "storage":
+## String, "complete": bool}. A server set starts out without its pictures
+## (complete = false) and is fetched in full when picked.
 ## Index i is item i + 1 of _picker (item 0 is "Neues Set").
 var _entries: Array = []
 ## The entry being edited, or {} for a new set.
@@ -57,6 +66,9 @@ var _password_edit: LineEdit
 var _save_button: Button
 var _delete_button: Button
 var _status_label: Label
+var _file_dialog: FileDialog
+## The group row the open file dialog is choosing a picture for.
+var _picture_row: Control
 
 static func is_available() -> bool:
 	return OS.has_feature("windows")
@@ -147,6 +159,21 @@ func build_ui() -> void:
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	box.add_child(_status_label)
 
+	_file_dialog = FileDialog.new()
+	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_file_dialog.use_native_dialog = true
+	_file_dialog.title = "Bild wählen"
+	var patterns: Array = []
+	for extension in ContentImages.FILE_EXTENSIONS:
+		patterns.append("*.%s" % extension)
+	_file_dialog.add_filter(", ".join(patterns), "Bilder")
+	_file_dialog.file_selected.connect(func(path: String):
+		if is_instance_valid(_picture_row):
+			_set_row_picture_from_file(_picture_row, path)
+	)
+	add_child(_file_dialog)
+
 ## p_server_url: the game server uploads go to - the same one the lobby
 ## connects to.
 func open(p_server_url: String) -> void:
@@ -165,7 +192,7 @@ func open(p_server_url: String) -> void:
 func _reload_entries(select_id: String = "", select_storage: String = "") -> void:
 	_entries.clear()
 	for set in ContentLibrary.load_local():
-		_entries.append({"set": set, "storage": STORAGE_LOCAL})
+		_entries.append({"set": set, "storage": STORAGE_LOCAL, "complete": true})
 	_rebuild_picker(select_id, select_storage)
 
 	var reply: Dictionary = await _server_request({"type": "list_content_sets"})
@@ -173,8 +200,8 @@ func _reload_entries(select_id: String = "", select_storage: String = "") -> voi
 		return
 	for set_data in reply["sets"]:
 		# Sets shipped with the server are not for editing.
-		if set_data.get("editable", false) and ContentLoader.validate(set_data) == "":
-			_entries.append({"set": ContentSet.from_dict(set_data), "storage": STORAGE_SERVER})
+		if set_data.get("editable", false):
+			_entries.append({"set": ContentSet.from_dict(set_data), "storage": STORAGE_SERVER, "complete": false})
 	_rebuild_picker(select_id, select_storage)
 
 func _rebuild_picker(select_id: String, select_storage: String) -> void:
@@ -196,8 +223,18 @@ func _on_picked(index: int) -> void:
 	_status_label.text = ""
 	if index == 0:
 		_start_new_set()
-	else:
-		_load_entry(_entries[index - 1])
+		return
+	var entry: Dictionary = _entries[index - 1]
+	if not entry["complete"]:
+		_status_label.text = "Lade Set vom Server..."
+		var reply: Dictionary = await _server_request({"type": "get_content_set", "id": entry["set"].id})
+		if reply.get("type") != "content_set" or ContentLoader.validate(reply["set"]) != "":
+			_status_label.text = _reply_error(reply)
+			return
+		entry["set"] = ContentSet.from_dict(reply["set"])
+		entry["complete"] = true
+		_status_label.text = ""
+	_load_entry(entry)
 
 func _start_new_set() -> void:
 	_current = {}
@@ -225,7 +262,7 @@ func _load_entry(entry: Dictionary) -> void:
 		_status_label.text = "Dieses Set hat ein anderes Format und kann hier nicht bearbeitet werden."
 		return
 	for group in set.groups:
-		_add_group(str(group.members.get(image_role, "")), str(group.members.get(text_role, "")))
+		_add_group(set.images.get(group.members.get(image_role, ""), {}), str(group.members.get(text_role, "")))
 
 ## The id of the set's only role of this type, or "" if it has none or
 ## several - the two-column form can't represent those.
@@ -247,13 +284,21 @@ func _clear_groups() -> void:
 		_groups_box.remove_child(row)
 		row.queue_free()
 
-func _add_group(image_value: String = "", text_value: String = "") -> void:
+## A row is [picture button] [text field] [remove button]; the chosen
+## picture ({"format", "data"}, see ContentImages) sits in the row's
+## "picture" meta, {} while none is chosen.
+func _add_group(picture: Dictionary = {}, text_value: String = "") -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
-	var image_field := LineEdit.new()
-	image_field.placeholder_text = "Bild (Emoji)"
-	image_field.text = image_value
-	image_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var picture_button := Button.new()
+	picture_button.custom_minimum_size = PICTURE_BUTTON_SIZE
+	picture_button.tooltip_text = "Bilddatei wählen"
+	picture_button.expand_icon = true
+	picture_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	picture_button.pressed.connect(func():
+		_picture_row = row
+		_file_dialog.popup_centered()
+	)
 	var text_field := LineEdit.new()
 	text_field.placeholder_text = "Text"
 	text_field.text = text_value
@@ -265,10 +310,26 @@ func _add_group(image_value: String = "", text_value: String = "") -> void:
 		_groups_box.remove_child(row)
 		row.queue_free()
 	)
-	row.add_child(image_field)
+	row.add_child(picture_button)
 	row.add_child(text_field)
 	row.add_child(remove_button)
 	_groups_box.add_child(row)
+	_set_row_picture(row, picture)
+
+func _set_row_picture_from_file(row: Control, path: String) -> void:
+	var result := ContentImages.from_file(path)
+	if result.has("error"):
+		_status_label.text = _readable(result["error"])
+		return
+	_status_label.text = ""
+	_set_row_picture(row, result["image"])
+
+func _set_row_picture(row: Control, picture: Dictionary) -> void:
+	row.set_meta("picture", picture)
+	var button: Button = row.get_child(0)
+	var texture: Texture2D = null if picture.is_empty() else ContentImages.to_texture(picture)
+	button.icon = texture
+	button.text = "" if texture != null else PICTURE_BUTTON_TEXT
 
 func _on_storage_selected(id) -> void:
 	_storage_id = id
@@ -281,22 +342,29 @@ func _build_set() -> Dictionary:
 		return {"error": "Das Set braucht einen Namen."}
 
 	var groups: Array[ContentGroup] = []
+	var images: Dictionary = {}
+	var images_size := 0
 	for row in _groups_box.get_children():
-		var image_value: String = (row.get_child(0) as LineEdit).text.strip_edges()
+		var picture: Dictionary = row.get_meta("picture")
 		var text_value: String = (row.get_child(1) as LineEdit).text.strip_edges()
-		if image_value == "" and text_value == "":
+		if picture.is_empty() and text_value == "":
 			continue  # an untouched row is simply not part of the set
-		if image_value == "" or text_value == "":
+		if picture.is_empty() or text_value == "":
 			return {"error": "Jede Gruppe braucht ein Bild und einen Text."}
-		groups.append(ContentGroup.new("g%d" % (groups.size() + 1), text_value, {ROLE_IMAGE: image_value, ROLE_TEXT: text_value}))
+		var group_id := "g%d" % (groups.size() + 1)
+		images[group_id] = picture
+		images_size += str(picture["data"]).length()
+		groups.append(ContentGroup.new(group_id, text_value, {ROLE_IMAGE: group_id, ROLE_TEXT: text_value}))
 	if groups.size() < MIN_GROUPS:
 		return {"error": "Ein Set braucht mindestens %d Gruppen." % MIN_GROUPS}
+	if images_size > ContentLoader.MAX_SET_IMAGES_BASE64:
+		return {"error": _readable("set_images_too_large")}
 
 	var roles: Array[ContentRole] = [
 		ContentRole.new(ROLE_IMAGE, ContentRole.TYPE_IMAGE, "Bild"),
 		ContentRole.new(ROLE_TEXT, ContentRole.TYPE_TEXT, "Text"),
 	]
-	return {"set": ContentSet.new(_id_for(set_name), set_name, roles, groups)}
+	return {"set": ContentSet.new(_id_for(set_name), set_name, roles, groups, images)}
 
 ## An edited set keeps its id (and so replaces itself) as long as it stays
 ## where it is; anything else gets a fresh id that is not taken there yet.
@@ -343,7 +411,7 @@ func _save() -> void:
 		_save_password(_password_edit.text)
 		_status_label.text = "Auf dem Server gespeichert - für alle Lobbys auswählbar."
 
-	_current = {"set": set, "storage": _storage_id}
+	_current = {"set": set, "storage": _storage_id, "complete": true}
 	await _reload_entries(set.id, _storage_id)
 
 func _delete() -> void:

@@ -64,8 +64,8 @@ am Ende genutzt wird.
 
 Die Windows-App hat einen Set-Editor: Startscreen → "Lokal spielen" → "Sets
 bearbeiten". Er deckt den häufigen Fall ab (pro Gruppe genau ein Bild und
-ein Text - für mehr Rollen bitte die JSON-Datei wie oben beschrieben von
-Hand anlegen) und fragt bei jedem Set, wo es liegen soll:
+ein Text - das Bild wählt man als Datei vom eigenen Rechner) und fragt bei
+jedem Set, wo es liegen soll:
 
 * **Nur lokal** - eine Datei im Benutzerordner dieses Geräts (nicht in
   `assets/content/`). Privat: lokal spielbar und in Lobbys, die man selbst
@@ -76,11 +76,27 @@ Hand anlegen) und fragt bei jedem Set, wo es liegen soll:
 Die Sets in `assets/content/` selbst sind die fest mitgelieferten - sie
 lassen sich im Editor weder ändern noch löschen.
 
-## Noch ohne echte Bilder?
+## Bilder
 
-Solange du noch keine Bilddateien hast, kannst du bei `content_type:
-"image"` auch einfach ein Emoji oder ein kurzes Platzhalter-Wort als Text
-eintragen (wie im Beispiel) - das Spiel zeigt aktuell (Phase 3) ohnehin nur
-Text an, echte Bild-Darstellung kommt erst in einer späteren Phase. Du
-kannst die Platzhalter dann jederzeit später durch echte Bildpfade
-ersetzen, ohne sonst etwas an der Datei zu ändern.
+Ein Bild ist immer ein echtes Bild (PNG, JPG, WebP, BMP) - Emojis,
+Platzhalter-Wörter oder Dateipfade als Ersatz gibt es nicht, ein solches
+Set wird beim Laden abgelehnt. Die Bilder stecken verkleinert (längere
+Kante 192 Pixel) direkt in der Set-Datei, unter `"images"`:
+
+```json
+"images": {
+  "hund": { "format": "jpg", "data": "<Bilddaten, base64>" }
+},
+"groups": [
+  { "id": "hund", "name": "Hund", "members": { "image_1": "hund", "text_de": "Hund" } }
+]
+```
+
+Bei einer Bild-Rolle steht in `members` also der Schlüssel eines Eintrags
+aus `"images"`. Von Hand schreibt man das nicht: der Set-Editor der
+Windows-App erledigt Verkleinern und Einbetten bei der Dateiauswahl. Dass
+alles in einer Datei liegt, ist Absicht - ein Set lässt sich so als Ganzes
+speichern, auf den Server laden oder für eine Lobby mitschicken.
+
+Das mitgelieferte `beispiel.json` (gezeichnete Formen) erzeugt
+`tools/make_example_set.gd`.

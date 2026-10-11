@@ -12,6 +12,7 @@ const TEST_SET_ID := "test_editor_set_tmp"
 const SERVER_PASSWORD := "smoke-test-password"
 const SERVER_DIR := "user://test_server_content/"
 const SETTINGS_PATH := "user://test_settings.cfg"
+const PICTURE_PATH := "user://test_picture.png"
 const WAIT_TIMEOUT_MS := 8000
 
 var server: GameServer
@@ -44,6 +45,7 @@ func _clean_up() -> void:
 	ContentLoader.delete_from_directory(TEST_SET_ID, SERVER_DIR)
 	DirAccess.remove_absolute(SERVER_DIR)
 	DirAccess.remove_absolute(SETTINGS_PATH)
+	DirAccess.remove_absolute(PICTURE_PATH)
 
 func _server_has_set() -> bool:
 	for set in server.room_manager.get_content_sets():
@@ -62,13 +64,18 @@ func _pick(editor: SetEditorView, item_text: String) -> void:
 	editor._picker.select(index)
 	editor._picker.item_selected.emit(index)
 
+## Two picture files as a user would pick them in the file dialog (which
+## itself is the operating system's and can't be driven from here).
 func _fill_form(editor: SetEditorView) -> void:
 	editor._name_edit.text = TEST_SET_NAME
 	var rows: Array = editor._groups_box.get_children()
-	(rows[0].get_child(0) as LineEdit).text = "🧪"
-	(rows[0].get_child(1) as LineEdit).text = "Test"
-	(rows[1].get_child(0) as LineEdit).text = "🔬"
-	(rows[1].get_child(1) as LineEdit).text = "Mikroskop"
+	var texts := ["Test", "Mikroskop"]
+	for i in range(2):
+		var picture := Image.create_empty(400, 300, false, Image.FORMAT_RGB8)
+		picture.fill(Color(0.3 + 0.4 * i, 0.5, 0.7))
+		picture.save_png(PICTURE_PATH)
+		editor._set_row_picture_from_file(rows[i], PICTURE_PATH)
+		(rows[i].get_child(1) as LineEdit).text = texts[i]
 
 func _run() -> bool:
 	_clean_up()
@@ -106,7 +113,17 @@ func _run() -> bool:
 		return _fail("saving locally must write %s (status: '%s')" % [local_path, editor._status_label.text])
 	var loaded: Dictionary = ContentLoader.load_from_file(local_path)
 	if not loaded.has("set") or loaded["set"].groups.size() != 2 or loaded["set"].name != TEST_SET_NAME:
-		return _fail("the saved file must be loadable and contain exactly what was entered")
+		return _fail("the saved file must be loadable and contain exactly what was entered (%s)" % loaded.get("error", ""))
+	if loaded["set"].images.size() != 2 or (editor._groups_box.get_child(0).get_child(0) as Button).icon == null:
+		return _fail("each group's picture must be stored in the set and shown in its row")
+
+	# A group without a picture is refused - there is no text stand-in.
+	var kept_picture: Dictionary = editor._groups_box.get_child(0).get_meta("picture")
+	editor._set_row_picture(editor._groups_box.get_child(0), {})
+	editor._save_button.pressed.emit()
+	if editor._status_label.text != "Jede Gruppe braucht ein Bild und einen Text.":
+		return _fail("a group without a picture must be refused, got '%s'" % editor._status_label.text)
+	editor._set_row_picture(editor._groups_box.get_child(0), kept_picture)
 	if _server_has_set():
 		return _fail("a set saved 'Nur lokal' must not reach the server")
 
@@ -154,7 +171,11 @@ func _run() -> bool:
 		return _fail("the editor must list the uploaded set as '%s'" % server_item)
 
 	# --- Deleting, on the server and locally ---
+	# Picking a server set fetches it in full, pictures included.
 	_pick(editor, server_item)
+	if not await _wait_until(func(): return editor._groups_box.get_child_count() == 2 \
+			and (editor._groups_box.get_child(1).get_child(0) as Button).icon != null):
+		return _fail("picking a server set must load its groups with their pictures (status: '%s')" % editor._status_label.text)
 	editor._delete_button.pressed.emit()
 	if not await _wait_until(func(): return not _server_has_set()):
 		return _fail("deleting a server set must remove it from the server's catalog (status: '%s')" % editor._status_label.text)

@@ -356,8 +356,36 @@ seine `deploy.env` mit und bekommt eigenen Dienst, eigenes Verzeichnis,
 eigene nginx-Site und eigenes Zertifikat, sodass mehrere Spiele sich eine
 VM teilen.
 
+## Bilder
+
+Eine Bild-Karte zeigt ein echtes Bild; Emojis oder Text als Ersatz lässt
+`ContentLoader` nicht zu (ein Bild-Mitglied muss auf einen Eintrag in
+`ContentSet.images` zeigen). Die Bilder stecken base64-kodiert im Set
+selbst, beim Einlesen auf 192 Pixel Kantenlänge verkleinert
+(`ContentImages`, Spielpaket) - ein Set bleibt so ein einziges, in sich
+vollständiges Ding für alle drei Wege: Datei, Upload, Mitschicken für eine
+Lobby.
+
+Online reisen die Bilder genau einmal: der Server schickt sie beim
+Spielstart als `game_assets` an alle im Room, Karten und Events nennen
+danach nur noch die kurze Bild-ID (`content_ref`). Welche Bilder ein Set
+hat, ist kein Geheimnis - nur wo sie liegen, und das filtert weiterhin
+`HolidayMemoryStateFilter`. Damit so eine Nachricht durchpasst, stellen
+Client (`NetworkClient`) und Server ihre WebSocket-Puffer auf
+`NetworkProtocol.MAX_MESSAGE_BYTES` (1 MiB); `ContentLoader` begrenzt die
+Bilder eines Sets auf zusammen 512 KiB. Der Katalog für den Editor
+(`list_content_sets`) kommt ohne Bilder, ein einzelnes Set holt
+`get_content_set` vollständig.
+
+## Bildschirmformen
+
+`ContentScaler` (`addons/shared`, aus Color Partys Client) hält die
+Bezugshöhe von 900 fest und lässt das Seitenverhältnis dem echten Fenster
+folgen - auf einem Hochkant-Handy wird die Fläche also schmaler statt die
+UI winzig. Lobby und Setup sind schmale, zentrierte Spalten und passen
+unverändert; das Spielbrett nimmt bei wenig Breite weniger Spalten und
+mehr Reihen (`BoardView.available_width`).
+
 ## Noch nicht implementiert
 
-Reconnect, echte Bild-Assets (ein "Bild" ist bisher ein Emoji) und
-Windows-/Web-Export. Siehe README "Projektstatus" für die geplante
-Reihenfolge.
+Reconnect und der Windows-Export. Siehe README "Projektstatus".

@@ -9,6 +9,7 @@ export.cfg
 data_*/
 
 # Build/export output
+build/
 builds/
 *.exe
 *.pck

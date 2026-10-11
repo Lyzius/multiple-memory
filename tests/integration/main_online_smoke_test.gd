@@ -155,9 +155,14 @@ func _play_all_groups(room: HolidayMemoryRoom) -> bool:
 				return _fail("a flip must reach both clients (position %d)" % pos)
 
 	await create_timer(0.3).timeout  # let the flip animations finish
+	var pictures := 0
 	for card_view in watching._board_view.get_children():
-		if (card_view as CardView).text == "?":
+		if (card_view as CardView).is_hidden():
 			return _fail("the watching player's board must show every matched card face-up")
+		if (card_view as CardView).picture() != null:
+			pictures += 1
+	if pictures != positions_by_group.size():
+		return _fail("the set's pictures must reach the other client: %d of %d image cards show one" % [pictures, positions_by_group.size()])
 	var acting_index := 0
 	for i in range(room.player_order.size()):
 		if room.player_order[i] == acting_id:

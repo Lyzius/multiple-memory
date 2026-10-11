@@ -2,7 +2,7 @@
 ## files - real FileAccess/DirAccess calls, no mocking.
 extends RefCounted
 
-const VALID_JSON := '{"id":"s","name":"S","roles":[{"id":"image_1","content_type":"image","label":"Bild"},{"id":"text_de","content_type":"text","label":"Text"}],"groups":[{"id":"dog","name":"Hund","members":{"image_1":"🐶","text_de":"Hund"}}]}'
+const VALID_JSON := '{"id":"s","name":"S","roles":[{"id":"image_1","content_type":"image","label":"Bild"},{"id":"text_de","content_type":"text","label":"Text"}],"groups":[{"id":"dog","name":"Hund","members":{"image_1":"dog_picture","text_de":"Hund"}}],"images":{"dog_picture":{"format":"png","data":"AAAA"}}}'
 
 func _write(path: String, content: String) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
@@ -72,6 +72,45 @@ func test_validate_rejects_oversized_and_malformed_content(t) -> void:
 	data = _valid_data()
 	data["name"] = "   "
 	t.expect_eq(ContentLoader.validate(data), "invalid_set_name", "a blank name must be rejected")
+
+func test_a_picture_must_be_one_of_the_sets_own_pictures(t) -> void:
+	for stand_in in ["🐶", "res://dog.png", "Hund"]:
+		var data := _valid_data()
+		data["groups"][0]["members"]["image_1"] = stand_in
+		t.expect_eq(ContentLoader.validate(data), "image_member_must_reference_an_image", "'%s' must not pass as a picture" % stand_in)
+
+func test_validate_rejects_broken_or_oversized_pictures(t) -> void:
+	var data := _valid_data()
+	data["images"]["dog_picture"]["format"] = "gif"
+	t.expect_eq(ContentLoader.validate(data), "malformed_image", "only jpg and png are stored")
+	data = _valid_data()
+	data["images"]["dog_picture"]["data"] = "A".repeat(ContentLoader.MAX_IMAGE_BASE64 + 1)
+	t.expect_eq(ContentLoader.validate(data), "image_too_large", "")
+	data = _valid_data()
+	for i in range(9):
+		data["images"]["extra_%d" % i] = {"format": "jpg", "data": "A".repeat(ContentLoader.MAX_IMAGE_BASE64)}
+	t.expect_eq(ContentLoader.validate(data), "set_images_too_large", "all pictures of a set together are limited too")
+
+func test_pictures_are_shrunk_and_survive_the_round_trip(t) -> void:
+	var big := Image.create_empty(800, 400, false, Image.FORMAT_RGB8)
+	big.fill(Color(0.2, 0.6, 0.9))
+	var encoded: Dictionary = ContentImages.from_image(big)
+	t.expect_true(encoded.has("image"), "a plain picture must encode")
+	t.expect_eq(encoded["image"]["format"], ContentImages.FORMAT_JPG, "a picture without transparency is stored as JPEG")
+	var texture := ContentImages.to_texture(encoded["image"])
+	t.expect_true(texture != null, "an encoded picture must decode again")
+	t.expect_eq(texture.get_width(), ContentImages.MAX_EDGE, "the longer edge is shrunk to the maximum")
+	t.expect_eq(texture.get_height(), ContentImages.MAX_EDGE / 2, "the aspect ratio is kept")
+
+	var see_through := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	see_through.fill(Color(1, 0, 0, 0.5))
+	t.expect_eq(ContentImages.from_image(see_through)["image"]["format"], ContentImages.FORMAT_PNG, "transparency is kept as PNG")
+	t.expect_eq(ContentImages.to_texture({"format": "jpg", "data": "not a picture"}), null, "broken data must give null, not crash")
+
+func test_a_set_keeps_its_pictures_through_to_dict_and_from_dict(t) -> void:
+	var set := ContentSet.from_dict(_valid_data())
+	t.expect_true(set.images.has("dog_picture"), "")
+	t.expect_eq(ContentSet.from_dict(set.to_dict()).images, set.images, "")
 
 func test_make_id_turns_a_typed_name_into_a_valid_id(t) -> void:
 	t.expect_eq(ContentLoader.make_id("Meine Tiere!"), "meine_tiere", "")
