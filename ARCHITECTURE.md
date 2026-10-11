@@ -7,11 +7,16 @@ Dieses Repo ist nur die Schnittstelle zwischen dem allgemeinen Design
 Aufbau wie `apps/color-party`:
 
 ```
-addons/shared/          Allgemein    - alles Spielunabhängige (Rng/Action-Basisklasse/Protokoll/
-                                       Room-Basisklassen/Tests, GameColors + UI-Bausteine)
+addons/shared/          Allgemein    - alles Spielunabhängige: Rng/Action-Basisklasse/Protokoll/
+                                       Room-Basisklassen/Tests, das Design (GameColors, LobbyScreen,
+                                       GameScreen mit PlayerBar + EndGameDialog, ...), Deploy-Skripte
 addons/holiday_memory/  Spiel        - Game Core (reines GDScript, RefCounted), State-Filter,
-                                       HolidayMemoryRoom/-RoomManager
-client/                  Client       - Szenen, Board-Rendering, Verdrahtung Spiel <-> UI-Bausteine
+                                       HolidayMemoryRoom/-RoomManager, und ui/: das Spielfeld
+                                       (BoardView/CardView) - der einzige Teil eines Bildschirms,
+                                       der dem Spiel selbst gehört
+client/                  Verknüpfung  - füllt die Leerstellen des Designs mit dem Spiel:
+                                       welches Event welche Anzeige ändert, was in Spielerleiste
+                                       und Rangliste steht, Content-Set-Auswahl, Set-Editor
 server/                  Server       - Socket-Code, dispatcht an HolidayMemoryRoom/-RoomManager
 ```
 
@@ -201,13 +206,22 @@ Client ◀──{"type":"state_update", "state":..., "events":...}── GameSer
   Verbindung, kein High-Level-RPC. Dispatcht rohe `{"type": ...}`-
   Nachrichten (`create_room`, `join_room`, `configure_game`,
   `start_game`, `action`, `play_again`, `return_to_lobby`) an
-  Room/RoomManager.
+  Room/RoomManager. `play_again` ist eine Stimme, kein Befehl: jede Stimme
+  geht als `advance_update` (n/N) an alle, erst wenn alle im Room gestimmt
+  haben, startet die nächste Partie. `return_to_lobby` bleibt dem Host
+  vorbehalten. Dazu drei Nachrichten außerhalb jedes Rooms für den
+  Set-Katalog (`list_content_sets`, `save_content_set`,
+  `delete_content_set`), siehe "Content-Sets: drei Orte".
 * `server/main.gd` - CLI-Einstiegspunkt (`--port=`/`--bind=`, Default
   Port 9081), pollt den Server jeden Frame über `SceneTree._process()`.
 
 **Bewusst nicht im MVP:** Reconnect nach Verbindungsabbruch (Color Party
 dokumentiert das selbst als "funktioniert grundlegend, aber
-überarbeitungsbedürftig" - für dieses MVP erst recht kein Ziel).
+überarbeitungsbedürftig" - für dieses MVP erst recht kein Ziel). Verlässt
+ein Spieler eine laufende Partie, bricht der Server sie deshalb ab
+(`HolidayMemoryRoom.abort_game()`) und schickt alle Verbliebenen per
+`lobby_update` zurück in den Warteraum - der GameState würde sonst für
+immer auf den fehlenden Spieler warten.
 
 ## Tests (`tests/`)
 
@@ -237,44 +251,113 @@ Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
 * `tests/integration/set_editor_smoke_test.gd` - testet den versteckten
   Set-Editor real: Unlock-Kombination, Gruppe anlegen, Speichern, Datei
   existiert und ist wieder ladbar, Aufräumen danach.
+* `tests/integration/main_online_smoke_test.gd` - End-to-End: ein echter
+  `GameServer` auf einem lokalen Port und zwei Instanzen von `main.tscn`,
+  die über echte WebSockets nur über die UI gesteuert werden (Lobby
+  erstellen/beitreten, Start, komplette Partie, Abstimmung "Noch ein
+  Spiel", ein Spieler verlässt das Spiel). Läuft auf dem echten Frame-Loop
+  der Engine statt in einer synchronen Schleife, weil Lobby-Übergänge und
+  Controller-Polling davon abhängen.
 * `tests/server/test_room.gd` - `Room`s Lebenszyklus ohne Sockets
-  (add_player/configure/start/try_flip_card/play_again/return_to_lobby)
+  (add_player/configure/start/try_flip_card/Abstimmung + play_again/
+  abort_game/return_to_lobby)
 * `tests/server/test_room_manager.gd` - Join-Code-Format, Room voll,
   Host-Nachfolge beim Verlassen, ohne Sockets
 
-## Client (`client/`, Phase 3+4 - lokales Hotseat-Spiel)
+## Client (`client/`, `networking/client/`)
 
-`client/local/local_game_controller.gd` treibt `Rules` direkt an (kein
-Netzwerk) - exakt derselbe Code-Pfad, den später auch der Server nutzt.
-`client/board/board_view.gd` + `client/scenes/card_view.tscn` rendern das
-Raster und wandeln Klicks in `FlipCardAction`s um; der Flip selbst ist eine
-rein kosmetische Tween-Animation (Entwicklungsauftrag §15) und blockiert
-nie eine folgende Aktion. `client/main.gd` ist die einzige Stelle, die
-Events auf Board-, HUD- und Game-Over-Updates abbildet; es schaltet
-zwischen drei Panels um: Setup (Spieleranzahl/-namen/-farben,
-Content-Set-Auswahl), Spiel (Board + HUD + "was ist gerade passiert") und
-Set-Editor; am Spielende legt sich der Spielende-Dialog darüber (Rangliste,
-"Noch ein Spiel" mit identischer Konfiguration, "Zurück zum Setup").
+```
+OnlineLobbyView ──▶ LobbyScreen (addons/shared)       Startscreen + Warteraum
+      │
+      ├─ NetworkGameController ◀──WebSocket──▶ GameServer
+      │
+main.gd ──▶ GameScreen (addons/shared)                 Spielerleiste, Spielende-Dialog, Layout
+      │        └─ board_slot ◀── BoardView (addons/holiday_memory/ui)
+      │
+      ├─ LocalGameController ──▶ Rules                 Hotseat ohne Netzwerk
+      └─ SetEditorView                                 Sets anlegen (nur Windows-App)
+```
 
-Alles, was über alle Spiele hinweg gleich aussehen soll, baut `main.gd`
-nicht selbst, sondern nimmt es aus `addons/shared`: Titel
-(`BlinkingTitle`), Farbwahl pro Spieler (`PlayerColorPicker` mit
-`GameColors.PLAYER_COLORS`), die HUD (`PlayerBar`) und den Spielende-Dialog
-(`EndGameDialog`). Spielspezifisch bleibt hier nur, WAS darin steht
-(Punktetext "n Gruppen", Sortierung der Rangliste, wer am Zug ist).
+**Startscreen/Warteraum.** Aussehen und Ablauf gehören komplett
+`LobbyScreen` (das Color-Party-Design); `client/ui/online_lobby_view.gd`
+verbindet ihn nur mit dem `NetworkGameController` und steuert das einzig
+Spielspezifische bei: die Content-Set-Auswahl des Hosts im Warteraum (Gäste
+sehen sie nur). "Lokal spielen" neben "Lobby erstellen" führt zum
+Hotseat-Setup, das dieselben Maße, Abstände und Bausteine verwendet wie der
+Warteraum.
+
+**Spielbildschirm.** Der Rahmen ist `GameScreen`: oben die `PlayerBar` im
+Color-Party-Format, darunter mittig die Leerstelle für das Spielfeld,
+darüber bei Spielende der `EndGameDialog`. In die Leerstelle kommt
+`BoardView` aus dem Spielpaket - Kärtchenraster und Flip-Animation (rein
+kosmetisch, Entwicklungsauftrag §15, blockiert nie eine folgende Aktion).
+Es gibt bewusst keine Textmeldungen ("X ist am Zug", "Kein Treffer") und
+keine weiteren Buttons: wer dran ist, zeigt die Namensfarbe in der Leiste,
+alles andere das Brett selbst. `client/main.gd` ist die einzige Stelle, die
+Events auf Brett-, Leisten- und Dialog-Updates abbildet, und füllt die
+Leerstellen der Bausteine: Punktetext "n Gruppen", Sortierung der Rangliste,
+wer hervorgehoben ist.
+
+**Lokal und online, ein Code.**
+`networking/client/network_game_controller.gd` ist das Online-Gegenstück zu
+`client/local/local_game_controller.gd`: gleiche Form zum Spielbildschirm
+hin (`state`, `event_emitted`, `flip_card()`), nur dass der eine `Rules`
+direkt aufruft und beim anderen Züge an den Server gehen und dessen Antwort
+(gefilterter State + Events) zurückkommt. Online zusätzlich: geklickt wird
+nur, wenn man selbst am Zug ist, "Noch ein Spiel" ist eine Stimme (Zähler
+n/N im Dialog), und während einer Partie bleibt die Lobby samt Verbindung
+nur versteckt, damit danach alle wieder im selben Warteraum stehen.
 
 Farbe ist rein eine Client-Angelegenheit (nicht Teil von `PlayerState`/
 `GameState`) - sie hat keine Spielregel-Bedeutung, nur Anzeigewert, und
 wird wie in `Room.player_colors` als Index in `GameColors.PLAYER_COLORS`
-geführt. Ein versteckter Set-Editor (Zugang: Spielername "Lyzius" + Farbe
-"Gelb" im Setup) baut ein `ContentSet` mit genau einer Bild- und einer
-Text-Rolle zusammen und schreibt es über dieselbe `to_dict()`-Struktur wie
-der JSON-Loader nach `assets/content/` - keine zweite Content-Pipeline.
+geführt.
+
+## Content-Sets: drei Orte (`client/content_library.gd`)
+
+```
+res://assets/content/     mitgeliefert      Client und Server; im Editor nicht änderbar
+user://content/           "Nur lokal"       privat auf diesem Gerät
+user://server_content/    "Auf dem Server"  auf dem Server, öffentlich für jede Lobby
+```
+
+`client/ui/set_editor_view.gd` (nur in der Windows-App erreichbar, über
+"Sets bearbeiten" im lokalen Setup) legt Sets an und fragt pro Set, wohin.
+Dateiformat und Lesen/Schreiben sind in allen Fällen `ContentLoader` -
+keine zweite Content-Pipeline.
+
+* **Lokal:** eine Datei in `user://content/`. Taucht im lokalen Setup auf
+  und beim Host im Warteraum, jeweils mit "(privat)". Wählt der Host ein
+  privates Set, schickt `configure_game` das Set selbst mit; der Server
+  prüft es (`ContentLoader.validate()`) und verwendet es nur für diesen
+  Room (`HolidayMemoryRoom._custom_set`) - es landet nie im Katalog.
+* **Server:** der Editor öffnet eine eigene kurze Verbindung und schickt
+  `save_content_set`/`delete_content_set` mit dem Server-Passwort.
+  `GameServer` prüft Passwort und Set, schreibt es nach
+  `user://server_content/` (überlebt Neustarts und Deploys) und nimmt es
+  in den Katalog auf, den sich alle Rooms teilen - offene Lobbys sehen es
+  sofort. `list_content_sets` liefert den Katalog (ohne Passwort; Set-Inhalte
+  sind kein Geheimnis, nur wo ein Kärtchen liegt).
+
+Das Passwort kommt serverseitig aus der Umgebungsvariable
+`HOLIDAY_MEMORY_ADMIN_TOKEN` (nicht von der Kommandozeile, damit es weder
+in der Prozessliste noch im Repo steht); ohne sie sind Uploads abgeschaltet.
+Weil ein Set-`id` zugleich Dateiname ist, lässt `validate()` nur
+`a-z0-9_-` zu und begrenzt Gruppenzahl und Textlängen - alles, was über das
+Netz hereinkommt, läuft dort durch.
+
+## Hosting (`tools/deploy/deploy.env`, `addons/shared/tools/deploy/`)
+
+Wie bei Color Party: der Godot-Server läuft als systemd-Dienst auf der VM
+und spricht nur lokal `ws://` (127.0.0.1:9081); nginx davor terminiert TLS
+und leitet `wss://holiday-memory.duckdns.org/ws` an ihn weiter. Die Skripte
+sind spielunabhängig und liegen in `general` - jedes Spiel bringt nur
+seine `deploy.env` mit und bekommt eigenen Dienst, eigenes Verzeichnis,
+eigene nginx-Site und eigenes Zertifikat, sodass mehrere Spiele sich eine
+VM teilen.
 
 ## Noch nicht implementiert
 
-Der eigentliche Online-Client (Netzwerk-Verbindung, Lobby-UI, Senden von
-`FlipCardAction`s über WebSocket statt direkt an `LocalGameController`) -
-der Server existiert und ist getestet, aber noch kein Godot-Client spricht
-mit ihm. Dazu: echte Bild-Assets, Windows-/Web-Export. Siehe README
-"Projektstatus" für die geplante Reihenfolge.
+Reconnect, echte Bild-Assets (ein "Bild" ist bisher ein Emoji) und
+Windows-/Web-Export. Siehe README "Projektstatus" für die geplante
+Reihenfolge.

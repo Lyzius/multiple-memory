@@ -62,13 +62,19 @@ am Ende genutzt wird.
 
 ## Alternative: Editor im Spiel
 
-Es gibt zusätzlich einen einfachen Set-Editor direkt im Spiel (nur für den
-häufigen Fall: genau eine Bild- und eine Text-Rolle pro Gruppe - für mehr
-Rollen bitte die JSON-Datei wie oben beschrieben von Hand anlegen). Zugang:
-im Setup-Bildschirm bei einem beliebigen Spieler als Namen "Lyzius" und als
-Farbe "Gelb" wählen - dadurch erscheint ein "Set-Editor öffnen"-Button.
-Dort Gruppen hinzufügen und mit "Speichern" direkt als neue Datei unter
-`assets/content/` schreiben.
+Die Windows-App hat einen Set-Editor: Startscreen → "Lokal spielen" → "Sets
+bearbeiten". Er deckt den häufigen Fall ab (pro Gruppe genau ein Bild und
+ein Text - für mehr Rollen bitte die JSON-Datei wie oben beschrieben von
+Hand anlegen) und fragt bei jedem Set, wo es liegen soll:
+
+* **Nur lokal** - eine Datei im Benutzerordner dieses Geräts (nicht in
+  `assets/content/`). Privat: lokal spielbar und in Lobbys, die man selbst
+  hostet, aber für niemanden sonst auswählbar.
+* **Auf dem Server** - öffentlich: jeder Host kann es wählen. Braucht das
+  Server-Passwort (siehe Projekt-README "Sets auf dem Server").
+
+Die Sets in `assets/content/` selbst sind die fest mitgelieferten - sie
+lassen sich im Editor weder ändern noch löschen.
 
 ## Noch ohne echte Bilder?
 

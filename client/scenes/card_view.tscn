@@ -1,8 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://client/scenes/card_view.gd" id="1"]
-
-[node name="CardView" type="Button"]
-custom_minimum_size = Vector2(96, 96)
-text = "?"
-script = ExtResource("1")

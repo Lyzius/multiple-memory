@@ -15,18 +15,18 @@ lokal und als serverautoritatives Online-Multiplayer-Spiel.
 * [x] Phase 3 – Lokaler Godot-Client (Grid-Rendering, Klick → Flip)
 * [x] Phase 4 – Vollständiges lokales Spiel (Setup, HUD, Flip-Animation, Game-Over)
 * [x] Phase 5 – Server (Rooms, WebSocket-Protokoll, Server-Tests ohne Sockets)
-* [ ] Phase 6 – Online-Multiplayer (echter Client-Netzwerk-Code, Smoke-Tests mit Sockets)
+* [x] Phase 6 – Online-Multiplayer (Startscreen/Lobby, Netzwerk-Client, End-to-End-Smoke-Test mit Sockets)
 * [ ] Phase 7 – Browser-Unterstützung
 * [ ] Phase 8 – Polishing
 
 Aktuell existiert der **Game Core** mit vollständiger Testsuite, ein
-**vollständiges lokales Hotseat-Spiel** (`client/`) mit Setup-Bildschirm,
-Flip-Animation, HUD und Game-Over-Anzeige, und ein **Server** (`server/`)
-mit Room/RoomManager und rohem JSON-über-WebSocket-Protokoll.
-Was noch fehlt: der eigentliche Online-Client (Phase 6 - der Server lässt
-sich schon jetzt mit einem beliebigen WebSocket-Testclient ansprechen, nur
-Holiday Memorys eigener Godot-Client spricht noch nicht mit ihm), sowie
-Exports.
+**Server** (`server/`) mit Room/RoomManager und rohem JSON-über-WebSocket-
+Protokoll, und ein **Client** (`client/`), der online gegen diesen Server
+spielt oder lokal als Hotseat-Spiel auf einem Gerät - Startscreen,
+Warteraum und Spielbildschirm im gemeinsamen Design aus `addons/shared`.
+Die Windows-App kann zusätzlich Content-Sets anlegen, privat oder für alle
+auf dem Server. Was noch fehlt: Exports (Windows/Web), Reconnect nach
+Verbindungsabbruch, echte Bilder.
 
 ## Abhängigkeiten (Git-Submodule)
 
@@ -74,7 +74,9 @@ GODOT=/pfad/zu/Godot tools/run-tests.sh
 
 Die Tests laufen vollständig headless (`godot --headless --script
 res://tests/test_runner.gd`), ohne Rendering oder laufende UI - inklusive
-der Server-Tests (Room/RoomManager, ohne echte Sockets).
+der Server-Tests (Room/RoomManager, ohne echte Sockets) und eines
+End-to-End-Tests, der zwei Clients über echte WebSockets gegen einen
+Server im selben Prozess spielen lässt.
 
 ## Eigene Content-Sets anlegen
 
@@ -84,24 +86,83 @@ kein Code oder Godot-Editor berührt werden, nur eine neue `.json`-Datei in
 
 ## Starten des Clients
 
-Lokal, ohne Server/Netzwerk (reines Hotseat-Spiel):
-
 ```bash
 godot --path .
 ```
 
-oder das Projekt im Godot-Editor öffnen und F5 drücken. Lädt automatisch
-jedes Content-Set aus `assets/content/*.json`.
+oder das Projekt im Godot-Editor öffnen und F5 drücken. Der Startscreen
+bietet:
 
-## Starten des Servers
+* **Erstellen** / **Beitreten** - online spielen: Name und Farbe wählen,
+  eine Lobby erstellen oder per Lobby-Code beitreten. Der Host wählt im
+  Warteraum das Content-Set und startet, sobald mindestens zwei Spieler da
+  sind.
+* **Lokal spielen** (neben "Lobby erstellen") - Hotseat auf einem Gerät,
+  ohne Server/Netzwerk. Von dort geht es in der Windows-App auch zu "Sets
+  bearbeiten".
+
+Der Client verbindet sich mit dem gehosteten Server
+(`wss://holiday-memory.duckdns.org/ws`). Gegen einen Server auf dem eigenen
+Rechner oder im LAN:
+
+```bash
+godot --path . -- --server=ws://localhost:9081
+```
+
+## Starten des Servers (lokal)
 
 ```bash
 godot --headless --path . --script res://server/main.gd -- --port=9081 --bind=*
 ```
 
 `--port=`/`--bind=` sind optional (Default: Port 9081, alle Interfaces).
-Der Server lädt beim Start ebenfalls jedes Content-Set aus
-`assets/content/*.json`.
+Zum Ausprobieren auf einem Rechner: Server starten, dann den Client zweimal
+mit `-- --server=ws://localhost:9081` starten.
+
+## Sets auf dem Server
+
+Welche Sets ein Host im Warteraum wählen kann, bestimmt der Server: die
+mitgelieferten aus `assets/content/` plus alles, was über den Set-Editor
+der Windows-App "Auf dem Server" gespeichert wurde. Dazu kommen beim Host
+selbst seine privaten ("Nur lokal") Sets - die schickt sein Client für
+genau diese Lobby mit, ohne dass sie öffentlich werden.
+
+Hochladen und Löschen verlangt das Server-Passwort. Der Server liest es aus
+der Umgebungsvariable `HOLIDAY_MEMORY_ADMIN_TOKEN`; ist sie nicht gesetzt,
+nimmt er gar keine Sets an. Lokal zum Ausprobieren:
+
+```bash
+HOLIDAY_MEMORY_ADMIN_TOKEN=geheim godot --headless --path . --script res://server/main.gd
+```
+
+Auf der VM erzeugt `deploy.sh setup` einmalig ein zufälliges Passwort
+(`deploy.sh secret` zeigt es an). Der Editor merkt es sich nach der ersten
+erfolgreichen Eingabe auf diesem Gerät.
+
+## Server hosten
+
+Die Skripte dafür sind spielunabhängig und liegen in
+`addons/shared/tools/deploy/`; was an Holiday Memory spezifisch ist (Name,
+Port 9081, Domain), steht in `tools/deploy/deploy.env`. Der Server läuft
+neben Color Party auf derselben VM, mit eigenem Dienst, eigenem
+Verzeichnis und eigener Domain.
+
+Vorher einmalig: `holiday-memory.duckdns.org` im DuckDNS-Dashboard auf die
+öffentliche IP der VM zeigen lassen (oder `DUCKDNS_TOKEN=<token>` beim
+`setup`-Aufruf mitgeben, dann erledigt das Skript es).
+
+```bash
+SERVER_HOST=<vm-ip> SSH_KEY=<pfad-zum-private-key> bash addons/shared/tools/deploy/deploy.sh setup
+```
+
+```bash
+SERVER_HOST=<vm-ip> SSH_KEY=<pfad-zum-private-key> bash addons/shared/tools/deploy/deploy.sh server
+```
+
+`setup` ist einmalig (Dienst, nginx-Site, HTTPS-Zertifikat), `server` lädt
+nach jeder Änderung das Projekt hoch und startet den Dienst neu. `status`
+zeigt Zustand und letzte Log-Zeilen, `web` lädt später den Web-Export hoch.
+IP und Schlüssel gehören nicht ins Repo.
 
 ## Windows-/Web-Build
 

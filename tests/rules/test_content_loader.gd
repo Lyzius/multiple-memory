@@ -49,3 +49,40 @@ func test_load_all_skips_malformed_files_without_failing_the_others(t) -> void:
 	var sets: Array[ContentSet] = ContentLoader.load_all(dir_path + "/")
 	t.expect_eq(sets.size(), 1, "exactly the one well-formed file must load")
 	t.expect_eq(sets[0].id, "s", "the loaded set must be the well-formed one")
+
+func _valid_data() -> Dictionary:
+	return JSON.parse_string(VALID_JSON)
+
+func test_validate_accepts_a_well_formed_set(t) -> void:
+	t.expect_eq(ContentLoader.validate(_valid_data()), "", "")
+
+func test_validate_rejects_ids_that_are_not_safe_file_names(t) -> void:
+	for bad_id in ["../evil", "a/b", "Has Spaces", "", "ä"]:
+		var data := _valid_data()
+		data["id"] = bad_id
+		t.expect_eq(ContentLoader.validate(data), "invalid_set_id", "id '%s' must be rejected" % bad_id)
+
+func test_validate_rejects_oversized_and_malformed_content(t) -> void:
+	var data := _valid_data()
+	data["groups"][0]["members"]["text_de"] = "x".repeat(ContentLoader.MAX_TEXT_LENGTH + 1)
+	t.expect_eq(ContentLoader.validate(data), "invalid_group_member", "an overlong text must be rejected")
+	data = _valid_data()
+	data["groups"][0]["members"] = "not a dictionary"
+	t.expect_eq(ContentLoader.validate(data), "malformed_group", "members must be a dictionary")
+	data = _valid_data()
+	data["name"] = "   "
+	t.expect_eq(ContentLoader.validate(data), "invalid_set_name", "a blank name must be rejected")
+
+func test_make_id_turns_a_typed_name_into_a_valid_id(t) -> void:
+	t.expect_eq(ContentLoader.make_id("Meine Tiere!"), "meine_tiere", "")
+	t.expect_eq(ContentLoader.make_id("  ÄÖÜ  "), "set", "a name without any usable character still needs an id")
+	t.expect_true(ContentLoader.is_valid_id(ContentLoader.make_id("x".repeat(300))), "an overlong name must still give a valid id")
+
+func test_save_and_delete_round_trip(t) -> void:
+	var set := ContentSet.from_dict(_valid_data())
+	t.expect_eq(ContentLoader.save_to_directory(set, "user://test_sets/"), "", "saving must create the directory if needed")
+	var loaded: Dictionary = ContentLoader.load_from_file("user://test_sets/s.json")
+	t.expect_true(loaded.has("set"), "a saved set must load again")
+	t.expect_eq(ContentLoader.delete_from_directory("s", "user://test_sets/"), "", "")
+	t.expect_eq(ContentLoader.delete_from_directory("s", "user://test_sets/"), "file_not_found", "deleting twice must report it")
+	DirAccess.remove_absolute("user://test_sets/")

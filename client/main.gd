@@ -1,57 +1,48 @@
-## Entry point for the local (hotseat) game - no network, no server. Owns
-## the one LocalGameController for the app's whole lifetime, switches
-## between the setup screen, the game screen and the content-set editor,
-## and reflects Game Core events onto the board, the HUD and the
-## end-of-game dialog. No rule knowledge here beyond which event type maps
-## to which UI update.
+## Root of the client. Starts on the online start screen (OnlineLobbyView)
+## and switches between it, the game screen, and - for hotseat play on one
+## device - the local setup screen and the content-set editor.
 ##
-## Everything that should look the same across all games comes from
-## addons/shared (GameColors, BlinkingTitle, PlayerColorPicker, PlayerBar,
-## EndGameDialog) - this script only feeds those components with Holiday
-## Memory's own data (names, scores, who is on turn).
+## This app only connects two things it does not own: the shared design
+## from addons/shared (LobbyScreen, GameScreen with its PlayerBar and
+## EndGameDialog, GameColors, PlayerColorPicker, ...) and the game from
+## addons/holiday_memory (Rules, events, and BoardView - the board is the
+## one part of the playing screen that is the game's own). What lives here
+## is the wiring: which Game Core event leads to which update, and what
+## Holiday Memory writes into the shared components' blanks (the score
+## line, the ranking).
+##
+## The game screen is the same for both ways to play - it talks to
+## whichever controller is active (LocalGameController calls Rules
+## directly, NetworkGameController asks the server; same events either way).
 extends Control
-
-const TITLE_TEXT := "Holiday Memory"
-
-# Undocumented access to the content-set editor: enter this name with this
-# color on any player row in the setup screen.
-const EDITOR_UNLOCK_NAME := "Lyzius"
-const EDITOR_UNLOCK_COLOR := "Gelb"
 
 # How long a missed set of cards stays face-up before flipping back, so the
 # last-flipped card is actually readable rather than vanishing instantly.
 const MISS_REVEAL_DELAY := 0.9
 
 @onready var _setup_panel: Control = $SetupPanel
-@onready var _player_count_spinbox: SpinBox = $SetupPanel/PlayerCountSpinBox
 @onready var _player_names_box: VBoxContainer = $SetupPanel/PlayerNamesBox
 @onready var _content_set_option: OptionButton = $SetupPanel/ContentSetOption
 @onready var _setup_error_label: Label = $SetupPanel/ErrorLabel
 @onready var _start_button: Button = $SetupPanel/StartButton
-@onready var _editor_unlock_button: Button = $SetupPanel/EditorUnlockButton
+@onready var _edit_sets_button: Button = $SetupPanel/EditSetsButton
+@onready var _setup_back_button: Button = $SetupPanel/BackToLobbyButton
 
-@onready var _game_panel: Control = $GamePanel
-@onready var _last_event_label: Label = $GamePanel/LastEventLabel
-@onready var _board_view: BoardView = $GamePanel/BoardView
-@onready var _back_to_setup_button: Button = $GamePanel/BackToSetupButton
-
-@onready var _set_editor_panel: Control = $SetEditorPanel
-@onready var _editor_set_id_field: LineEdit = $SetEditorPanel/IdAndName/SetIdField
-@onready var _editor_set_name_field: LineEdit = $SetEditorPanel/IdAndName/SetNameField
-@onready var _editor_groups_box: VBoxContainer = $SetEditorPanel/GroupsBox
-@onready var _editor_add_group_button: Button = $SetEditorPanel/AddGroupButton
-@onready var _editor_save_button: Button = $SetEditorPanel/SaveButton
-@onready var _editor_back_button: Button = $SetEditorPanel/BackButton
-@onready var _editor_status_label: Label = $SetEditorPanel/StatusLabel
-
-var _controller: LocalGameController
+## Whichever controller the current/last game runs on - _local_controller
+## or _online. Both offer state, event_emitted and flip_card().
+var _controller
+var _local_controller: LocalGameController
+## null while playing locally.
+var _online: NetworkGameController
+var _lobby: OnlineLobbyView
+var _game_screen: GameScreen
+var _board_view: BoardView
+var _set_editor: SetEditorView
+var _player_count_control: SegmentedControl
 var _available_sets: Array[ContentSet] = []
-var _title: BlinkingTitle
-var _player_bar: PlayerBar
-var _end_dialog: EndGameDialog  # null while no end-of-game dialog is showing
 var _player_colors: Dictionary = {}  # player_id -> GameColors.PLAYER_COLORS index, set at game start
 var _player_rows: Array = []  # [{name: LineEdit, color: PlayerColorPicker}, ...]
-var _game_generation := 0  # bumped on every _start_game(), guards delayed hides below
+var _game_generation := 0  # bumped whenever a game starts or is left, guards delayed updates below
 
 # Remembered from the last successful start, so "Play again" can reuse the
 # exact same configuration with a fresh shuffle.
@@ -61,52 +52,108 @@ var _last_player_names: Dictionary = {}
 var _last_player_colors: Dictionary = {}
 
 func _ready() -> void:
-	_controller = LocalGameController.new()
-	_controller.event_emitted.connect(_on_event)
-	_board_view.card_pressed.connect(_on_card_pressed)
-	_player_count_spinbox.value_changed.connect(_on_player_count_changed)
+	_local_controller = LocalGameController.new()
+	_local_controller.event_emitted.connect(_on_event)
+	_controller = _local_controller
 	_start_button.pressed.connect(_on_start_pressed)
-	_back_to_setup_button.pressed.connect(_show_setup)
-	_editor_unlock_button.pressed.connect(_show_set_editor)
-	_editor_add_group_button.pressed.connect(_on_add_group_row_pressed)
-	_editor_save_button.pressed.connect(_on_editor_save_pressed)
-	_editor_back_button.pressed.connect(_show_setup)
+	_setup_back_button.pressed.connect(_show_lobby)
+	_edit_sets_button.pressed.connect(_show_set_editor)
+	_edit_sets_button.visible = SetEditorView.is_available()
 
-	_title = BlinkingTitle.new()
-	_title.setup(TITLE_TEXT, GameColors.PLAYER_COLORS)
-	# A plain Control doesn't report its letters' size to the surrounding
-	# VBoxContainer - reserve the title's row explicitly.
-	_title.custom_minimum_size = Vector2(0, _title.font_size * 1.5)
-	_setup_panel.add_child(_title)
-	_setup_panel.move_child(_title, 0)
+	_game_screen = GameScreen.new()
+	_game_screen.advance_pressed.connect(_on_play_again_pressed)
+	_game_screen.back_to_lobby_pressed.connect(_on_back_from_end_dialog)
+	add_child(_game_screen)
+	_board_view = BoardView.new()
+	_board_view.card_pressed.connect(_on_card_pressed)
+	_game_screen.board_slot.add_child(_board_view)
 
-	_player_bar = PlayerBar.new()
-	_player_bar.alignment = FlowContainer.ALIGNMENT_CENTER
-	_game_panel.add_child(_player_bar)
-	_game_panel.move_child(_player_bar, 0)
+	_lobby = OnlineLobbyView.new()
+	_lobby.build_ui()
+	_lobby.game_started.connect(_on_online_game_started)
+	_lobby.back_in_lobby.connect(_show_lobby)
+	_lobby.local_requested.connect(_show_setup)
+	add_child(_lobby)
 
-	_refresh_available_sets()
-	_rebuild_player_name_fields(int(_player_count_spinbox.value))
-	_show_setup()
+	_set_editor = SetEditorView.new()
+	_set_editor.build_ui()
+	_set_editor.closed.connect(_show_setup)
+	add_child(_set_editor)
 
-func _refresh_available_sets() -> void:
-	_available_sets = ContentLoader.load_all()
-	_content_set_option.clear()
-	for set in _available_sets:
-		_content_set_option.add_item(set.name)
+	_build_setup_header()
+	_rebuild_player_name_fields(Rules.MIN_PLAYERS)
+	_show_lobby()
+
+## Exactly one of the four screens is visible at any time.
+func _show_only(screen: Control) -> void:
+	for candidate in [_lobby, _setup_panel, _game_screen, _set_editor]:
+		candidate.visible = candidate == screen
+
+## The online start screen / waiting room. Does not touch the connection:
+## after a Partie the waiting room is still there, with everyone in it.
+func _show_lobby() -> void:
+	_game_generation += 1
+	_game_screen.close_end_dialog()
+	_show_only(_lobby)
+
+# ---------------------------------------------------------------------------
+# Local (hotseat) setup
+# ---------------------------------------------------------------------------
 
 func _show_setup() -> void:
-	_close_end_dialog()
-	_set_editor_panel.visible = false
-	_game_panel.visible = false
-	_setup_panel.visible = true
+	_game_generation += 1
+	_controller = _local_controller
+	_online = null
+	_game_screen.close_end_dialog()
+	_refresh_available_sets()
+	_show_only(_setup_panel)
 	_setup_error_label.text = ""
 	_start_button.disabled = _available_sets.is_empty()
 	if _available_sets.is_empty():
-		_setup_error_label.text = "Kein Content-Set gefunden (assets/content/*.json)"
+		_setup_error_label.text = "Kein Content-Set gefunden."
 
-func _on_player_count_changed(new_count: float) -> void:
-	_rebuild_player_name_fields(int(new_count))
+## Bundled sets plus this device's own - the latter may have changed in
+## the set editor since the last visit.
+func _refresh_available_sets() -> void:
+	var selected_id: String = ""
+	if _content_set_option.selected >= 0 and _content_set_option.selected < _available_sets.size():
+		selected_id = _available_sets[_content_set_option.selected].id
+	_available_sets = ContentLibrary.load_bundled()
+	var local_sets := ContentLibrary.load_local()
+	_content_set_option.clear()
+	for set in _available_sets:
+		_content_set_option.add_item(set.name)
+	for set in local_sets:
+		_content_set_option.add_item(ContentLibrary.PRIVATE_NAME_FORMAT % set.name)
+	_available_sets.append_array(local_sets)
+	for i in range(_available_sets.size()):
+		if _available_sets[i].id == selected_id:
+			_content_set_option.select(i)
+
+## The parts of the local setup screen that are shared components rather
+## than plain scene nodes: the same title as on the start screen, and the
+## player count as a segmented control. Sizes and spacing of the rest of
+## SetupPanel (client/scenes/main.tscn) mirror LobbyScreen's waiting room.
+func _build_setup_header() -> void:
+	# Grow downward only, from where LobbyScreen's box starts: the title
+	# then sits at the same height as on the start screen, however many
+	# player rows follow below it.
+	_setup_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_setup_panel.offset_top = -LobbyScreen.BOX_MIN_HEIGHT / 2.0
+	_setup_panel.offset_bottom = LobbyScreen.BOX_MIN_HEIGHT / 2.0
+
+	var title := BlinkingTitle.new()
+	title.setup(OnlineLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
+	_setup_panel.add_child(title)
+	_setup_panel.move_child(title, 0)
+
+	var count_options: Array = []
+	for count in range(Rules.MIN_PLAYERS, Rules.MAX_PLAYERS + 1):
+		count_options.append({"id": count, "label": str(count)})
+	_player_count_control = SegmentedControl.new()
+	_player_count_control.setup(count_options)
+	_player_count_control.selected.connect(_rebuild_player_name_fields)
+	$SetupPanel/PlayerCountLabel.add_sibling(_player_count_control)
 
 func _rebuild_player_name_fields(count: int) -> void:
 	for child in _player_names_box.get_children():
@@ -114,29 +161,16 @@ func _rebuild_player_name_fields(count: int) -> void:
 	_player_rows.clear()
 	for i in range(count):
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 		var name_field := LineEdit.new()
 		name_field.placeholder_text = "Spieler %d" % (i + 1)
 		name_field.size_flags_horizontal = SIZE_EXPAND_FILL
-		name_field.text_changed.connect(func(_t): _check_editor_unlock())
 		var color_picker := PlayerColorPicker.new()
-		color_picker.setup("Farbe", i % GameColors.PLAYER_COLORS.size())
-		color_picker.color_selected.connect(func(_i): _check_editor_unlock())
+		color_picker.setup(LobbyScreen.COLOR_BUTTON_LABEL, i % GameColors.PLAYER_COLORS.size())
 		row.add_child(name_field)
 		row.add_child(color_picker)
 		_player_names_box.add_child(row)
 		_player_rows.append({"name": name_field, "color": color_picker})
-	_check_editor_unlock()
-
-func _check_editor_unlock() -> void:
-	if _editor_unlock_button.visible:
-		return
-	for row in _player_rows:
-		var name_field: LineEdit = row["name"]
-		var color_picker: PlayerColorPicker = row["color"]
-		var color_name: String = GameColors.PLAYER_COLOR_NAMES[color_picker.selected_index()]
-		if name_field.text.strip_edges() == EDITOR_UNLOCK_NAME and color_name == EDITOR_UNLOCK_COLOR:
-			_editor_unlock_button.visible = true
-			return
 
 func _on_start_pressed() -> void:
 	if _available_sets.is_empty():
@@ -158,39 +192,101 @@ func _on_start_pressed() -> void:
 	if error != "":
 		_setup_error_label.text = "Fehler beim Start: %s" % error
 
-func _on_play_again_pressed() -> void:
-	_start_game(_last_set, _last_player_ids, _last_player_names, _last_player_colors)
-
 func _start_game(set: ContentSet, player_ids: Array, player_names: Dictionary, player_colors: Dictionary) -> String:
 	var active_role_ids: Array = []
 	for role in set.roles:
 		active_role_ids.append(role.id)
 
-	var error := _controller.start_game(set, active_role_ids, {"mode": "all"}, player_ids, player_names, randi())
+	var error := _local_controller.start_game(set, active_role_ids, {"mode": "all"}, player_ids, player_names, randi())
 	if error != "":
 		return error
 
-	_game_generation += 1
 	_last_set = set
 	_last_player_ids = player_ids
 	_last_player_names = player_names
 	_last_player_colors = player_colors
 	_player_colors = player_colors
 
-	_setup_panel.visible = false
-	_set_editor_panel.visible = false
-	_game_panel.visible = true
-	_close_end_dialog()
-
-	var card_count: int = _controller.state.cards.size()
-	_board_view.build(card_count, _columns_for(card_count))
-	# The GameStartedEvent handler already filled the player bar once, but
-	# before this game's colors were known - redo it with them.
-	_refresh_player_bar()
+	_prepare_game_screen()
+	_show_only(_game_screen)
 	return ""
 
-func _columns_for(card_count: int) -> int:
-	return int(ceil(sqrt(card_count)))
+func _show_set_editor() -> void:
+	_set_editor.open(_lobby.server_url)
+	_show_only(_set_editor)
+
+# ---------------------------------------------------------------------------
+# Game screen (local and online)
+# ---------------------------------------------------------------------------
+
+## Fires for the first Partie in a room and for every "Noch ein Spiel"
+## after it. The controller emits the Partie's start events right after
+## this returns to it, so the board has to exist by then - only the switch
+## away from the lobby waits for its loading title to finish.
+func _on_online_game_started(controller: NetworkGameController, player_colors: Dictionary) -> void:
+	if controller != _online:
+		controller.event_emitted.connect(_on_event)
+		controller.advance_votes_updated.connect(_game_screen.update_advance_votes)
+	_online = controller
+	_controller = controller
+	_player_colors = player_colors
+
+	_prepare_game_screen()
+	var generation := _game_generation
+	await _lobby.screen.finish_loading()
+	if generation == _game_generation:
+		_show_only(_game_screen)
+
+## A fresh, fully face-down board for the state the active controller now
+## holds.
+func _prepare_game_screen() -> void:
+	_game_generation += 1
+	_game_screen.close_end_dialog()
+	_board_view.build(_controller.state.cards.size())
+	# A local start's GameStartedEvent handler already filled the player
+	# bar, but before this game's colors were known - redo it with them.
+	_refresh_player_bar()
+
+## Online only the player on turn may flip; whatever the server still
+## rejects simply does not happen.
+func _on_card_pressed(position: int) -> void:
+	var state: GameState = _controller.state
+	if state == null or state.phase != GameState.Phase.PLAYING:
+		return
+	var current_id: int = state.current_player_id()
+	if _online != null and current_id != _online.my_player_id:
+		return
+	_controller.flip_card(current_id, position)
+
+## Online this is only this player's vote - the server starts the next
+## Partie once everyone has cast theirs (the dialog's "(n/N)" counter).
+func _on_play_again_pressed() -> void:
+	if _online != null:
+		_online.play_again()
+	else:
+		_start_game(_last_set, _last_player_ids, _last_player_names, _last_player_colors)
+
+func _on_back_from_end_dialog() -> void:
+	if _online != null:
+		# The server answers with a lobby update for everyone, which is
+		# what brings this client back to the waiting room too.
+		_online.return_to_lobby()
+	else:
+		_show_setup()
+
+func _on_event(event: GameEvent) -> void:
+	if event is CardFlippedEvent:
+		_board_view.show_revealed(event.position, event.content_type, event.content_ref)
+	elif event is CardsHiddenAgainEvent:
+		_hide_positions_after_delay(event.positions.duplicate(), _game_generation)
+	elif event is GroupCompletedEvent:
+		for pos in event.positions:
+			var card: Card = _controller.state.get_card(pos)
+			_board_view.show_matched(pos, card.content_ref)
+	elif event is GameFinishedEvent:
+		_show_game_finished()
+
+	_refresh_player_bar()
 
 ## Lets a missed set of cards stay face-up for a moment before flipping
 ## them back (purely cosmetic, Entwicklungsauftrag §15 - the Game Core
@@ -205,41 +301,13 @@ func _hide_positions_after_delay(positions: Array[int], generation: int) -> void
 	for pos in positions:
 		_board_view.show_hidden(pos)
 
-func _on_card_pressed(position: int) -> void:
-	if _controller.state.phase != GameState.Phase.PLAYING:
-		return
-	var error := _controller.flip_card(_controller.state.current_player_id(), position)
-	if error != "":
-		_last_event_label.text = "Ungültiger Zug (%s)" % error
-
-func _on_event(event: GameEvent) -> void:
-	if event is GameStartedEvent:
-		var starter: PlayerState = _controller.state.get_player(event.starting_player_id)
-		_last_event_label.text = "%s beginnt." % starter.display_name
-	elif event is CardFlippedEvent:
-		_board_view.show_revealed(event.position, event.content_type, event.content_ref)
-	elif event is CardsHiddenAgainEvent:
-		_last_event_label.text = "Kein Treffer."
-		_hide_positions_after_delay(event.positions.duplicate(), _game_generation)
-	elif event is GroupCompletedEvent:
-		for pos in event.positions:
-			var card: Card = _controller.state.get_card(pos)
-			_board_view.show_matched(pos, card.content_ref)
-		var finder: PlayerState = _controller.state.get_player(event.player_id)
-		_last_event_label.text = "%s hat eine Gruppe gefunden und ist weiter am Zug." % finder.display_name
-	elif event is TurnChangedEvent:
-		var next: PlayerState = _controller.state.get_player(event.next_player_id)
-		_last_event_label.text += " %s ist am Zug." % next.display_name
-	elif event is GameFinishedEvent:
-		_show_game_finished(event)
-
-	_refresh_player_bar()
-
 ## Who is on turn shows in their own color, everyone else neutral; once
 ## the game is over, everyone does. The score line below each name is the
 ## only Holiday-Memory-specific part - the format is PlayerBar's.
 func _refresh_player_bar() -> void:
 	var state: GameState = _controller.state
+	if state == null:
+		return
 	var playing: bool = state.phase == GameState.Phase.PLAYING
 	var current_id: int = state.current_player_id() if playing else -1
 	var entries: Array = []
@@ -250,7 +318,7 @@ func _refresh_player_bar() -> void:
 			"highlighted": not playing or player.id == current_id,
 			"status_text": _score_text(player.score),
 		})
-	_player_bar.update(entries)
+	_game_screen.player_bar.update(entries)
 
 func _player_color(player_id: int) -> Color:
 	return GameColors.PLAYER_COLORS[_player_colors.get(player_id, 0)]
@@ -258,16 +326,7 @@ func _player_color(player_id: int) -> Color:
 func _score_text(score: int) -> String:
 	return "1 Gruppe" if score == 1 else "%d Gruppen" % score
 
-func _show_game_finished(event: GameFinishedEvent) -> void:
-	if event.winner_ids.size() == 1:
-		var winner: PlayerState = _controller.state.get_player(event.winner_ids[0])
-		_last_event_label.text = "Spiel beendet. %s gewinnt!" % winner.display_name
-	else:
-		var names: Array = []
-		for pid in event.winner_ids:
-			names.append(_controller.state.get_player(pid).display_name)
-		_last_event_label.text = "Spiel beendet. Unentschieden zwischen %s." % ", ".join(names)
-
+func _show_game_finished() -> void:
 	# Most groups first; equal scores keep their seating order.
 	var players: Array = _controller.state.players
 	var order: Array = range(players.size())
@@ -281,98 +340,11 @@ func _show_game_finished(event: GameFinishedEvent) -> void:
 		var player: PlayerState = players[i]
 		ranked.append({"name": player.display_name, "color": _player_color(player.id), "score_text": _score_text(player.score)})
 
-	_close_end_dialog()
-	_end_dialog = EndGameDialog.new()
-	add_child(_end_dialog)
-	# Hotseat: everyone shares this one screen, so the consensus vote the
-	# dialog is built around is a single click here.
-	_end_dialog.setup("Spielende", ranked, "Noch ein Spiel (%d/%d)", 1, true, "Zurück zum Setup")
-	_end_dialog.advance_pressed.connect(_on_play_again_pressed)
-	_end_dialog.back_to_lobby_pressed.connect(_show_setup)
-
-## queue_free() rather than free(): this runs from inside the dialog's own
-## button handlers, which still touch the dialog after emitting.
-func _close_end_dialog() -> void:
-	if _end_dialog != null:
-		_end_dialog.visible = false
-		_end_dialog.queue_free()
-		_end_dialog = null
-
-# ---------------------------------------------------------------------------
-# Content-set editor (hidden feature, see EDITOR_UNLOCK_NAME/_COLOR above).
-# Builds a ContentSet with exactly one image role and one text role - the
-# common case - and writes it as JSON to assets/content/, using the same
-# ContentSet.to_dict() the JSON loader already round-trips through. Anyone
-# needing more than two roles per group still has the hand-written JSON
-# path documented in assets/content/README.md.
-# ---------------------------------------------------------------------------
-
-func _show_set_editor() -> void:
-	_setup_panel.visible = false
-	_set_editor_panel.visible = true
-	_editor_status_label.text = ""
-
-func _on_add_group_row_pressed() -> void:
-	var row := HBoxContainer.new()
-	var id_field := LineEdit.new()
-	id_field.placeholder_text = "Gruppen-ID"
-	var name_field := LineEdit.new()
-	name_field.placeholder_text = "Name"
-	var image_field := LineEdit.new()
-	image_field.placeholder_text = "Bild (Emoji oder res://... Pfad)"
-	var text_field := LineEdit.new()
-	text_field.placeholder_text = "Text"
-	for field in [id_field, name_field, image_field, text_field]:
-		field.size_flags_horizontal = SIZE_EXPAND_FILL
-		row.add_child(field)
-	var remove_button := Button.new()
-	remove_button.text = "Entfernen"
-	remove_button.pressed.connect(func(): row.free())
-	row.add_child(remove_button)
-	row.set_meta("id_field", id_field)
-	row.set_meta("name_field", name_field)
-	row.set_meta("image_field", image_field)
-	row.set_meta("text_field", text_field)
-	_editor_groups_box.add_child(row)
-
-func _on_editor_save_pressed() -> void:
-	var set_id := _editor_set_id_field.text.strip_edges()
-	var set_name := _editor_set_name_field.text.strip_edges()
-	if set_id == "" or set_name == "":
-		_editor_status_label.text = "Set-ID und Set-Name dürfen nicht leer sein."
-		return
-	if _editor_groups_box.get_child_count() == 0:
-		_editor_status_label.text = "Mindestens eine Gruppe hinzufügen."
-		return
-
-	var roles: Array[ContentRole] = [
-		ContentRole.new("image_1", ContentRole.TYPE_IMAGE, "Bild"),
-		ContentRole.new("text_de", ContentRole.TYPE_TEXT, "Text"),
-	]
-	var groups: Array[ContentGroup] = []
-	var seen_ids := {}
-	for row in _editor_groups_box.get_children():
-		var group_id: String = (row.get_meta("id_field") as LineEdit).text.strip_edges()
-		var group_name: String = (row.get_meta("name_field") as LineEdit).text.strip_edges()
-		var image_value: String = (row.get_meta("image_field") as LineEdit).text.strip_edges()
-		var text_value: String = (row.get_meta("text_field") as LineEdit).text.strip_edges()
-		if group_id == "" or group_name == "" or image_value == "" or text_value == "":
-			_editor_status_label.text = "Jede Gruppe braucht ID, Name, Bild- und Text-Wert."
-			return
-		if seen_ids.has(group_id):
-			_editor_status_label.text = "Gruppen-ID '%s' ist doppelt vergeben." % group_id
-			return
-		seen_ids[group_id] = true
-		groups.append(ContentGroup.new(group_id, group_name, {"image_1": image_value, "text_de": text_value}))
-
-	var set := ContentSet.new(set_id, set_name, roles, groups)
-	var path := "res://assets/content/%s.json" % set_id
-	var file := FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		_editor_status_label.text = "Datei konnte nicht geschrieben werden: %s" % path
-		return
-	file.store_string(JSON.stringify(set.to_dict(), "\t"))
-	file.close()
-
-	_editor_status_label.text = "Gespeichert: %s" % path
-	_refresh_available_sets()
+	if _online != null:
+		# Everyone votes on their own screen; sending the whole room back to
+		# the lobby is the host's call.
+		_game_screen.show_end_dialog("Spielende", ranked, "Noch ein Spiel (%d/%d)", players.size(), _lobby.screen.is_host, "Zurück zur Lobby")
+	else:
+		# Hotseat: everyone shares this one screen, so the consensus vote
+		# the dialog is built around is a single click here.
+		_game_screen.show_end_dialog("Spielende", ranked, "Noch ein Spiel (%d/%d)", 1, true, "Zurück zum Setup")

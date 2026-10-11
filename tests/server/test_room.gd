@@ -83,11 +83,55 @@ func test_play_again_resets_scores_with_a_fresh_shuffle(t) -> void:
 	var starter: int = room.game_state.current_player_id()
 	room.try_flip_card(starter, 0)  # leave some non-trivial state behind
 
-	var result := room.play_again(1, 2)
+	var result := room.play_again(2)
 	t.expect_true(result.has("state"), "play_again must successfully restart the game")
 	for p in room.game_state.players:
 		t.expect_eq(p.score, 0, "every player's score must reset to 0 for the new Partie")
 	t.expect_eq(room.game_state.pending_positions.size(), 0, "a fresh game must have no pending flips")
+
+func test_play_again_vote_is_rejected_while_the_game_is_still_running(t) -> void:
+	var room := _room()
+	room.add_player(2, "Bob", 1)
+	room.start(1, 1)
+	t.expect_eq(room.vote_play_again(1), "game_not_finished", "voting for another game must wait for the end of this one")
+	t.expect_eq(room.play_again_count(), 0, "a rejected vote must not count")
+
+func test_play_again_needs_every_players_vote(t) -> void:
+	var room := _room()
+	room.add_player(2, "Bob", 1)
+	room.start(1, 1)
+	room.game_state.phase = GameState.Phase.FINISHED
+
+	t.expect_eq(room.vote_play_again(2), "", "any player may vote once the game is finished, not only the host")
+	t.expect_eq(room.play_again_count(), 1, "")
+	t.expect_true(not room.all_voted_play_again(), "one of two votes must not be enough")
+	room.vote_play_again(2)
+	t.expect_eq(room.play_again_count(), 1, "voting twice must still count once")
+	room.vote_play_again(1)
+	t.expect_true(room.all_voted_play_again(), "the vote is complete once everyone in the room has voted")
+
+	room.play_again(3)
+	t.expect_eq(room.play_again_count(), 0, "a new Partie must start without leftover votes")
+
+func test_a_leaving_player_no_longer_blocks_the_vote(t) -> void:
+	var room := _room()
+	room.add_player(2, "Bob", 1)
+	room.add_player(3, "Carol", 2)
+	room.start(1, 1)
+	room.game_state.phase = GameState.Phase.FINISHED
+	room.vote_play_again(1)
+	room.vote_play_again(3)
+	room.remove_player(2)
+	t.expect_true(room.all_voted_play_again(), "only players still in the room have to vote")
+
+func test_abort_game_returns_the_room_to_its_lobby_stage(t) -> void:
+	var room := _room()
+	room.add_player(2, "Bob", 1)
+	room.start(1, 1)
+	room.abort_game()
+	t.expect_true(not room.started, "an aborted room must accept a new start")
+	t.expect_eq(room.game_state, null, "the aborted game's state must be cleared")
+	t.expect_true(room.start(1, 2).has("state"), "the host must be able to start again after an abort")
 
 func test_return_to_lobby_resets_started_flag_and_keeps_players(t) -> void:
 	var room := _room()
@@ -98,3 +142,24 @@ func test_return_to_lobby_resets_started_flag_and_keeps_players(t) -> void:
 	t.expect_true(not room.started, "the room must no longer be marked started")
 	t.expect_eq(room.game_state, null, "the finished game's state must be cleared")
 	t.expect_eq(room.player_order, [1, 2], "returning to the lobby must keep every player")
+
+func test_a_host_can_bring_a_set_of_their_own_for_this_room_only(t) -> void:
+	var catalog: Array[ContentSet] = [TestHelpers.animal_set_pairs()]
+	var room := HolidayMemoryRoom.new("ABCDE", 1, catalog)
+	room.add_player(1, "Alice", 0)
+	room.add_player(2, "Bob", 1)
+	var own_set := TestHelpers.animal_set_triples()
+
+	var error := room.configure(1, "", ["image_1", "image_2", "text_de"], {"mode": "all"}, own_set)
+	t.expect_eq(error, "", "a host-supplied set must be accepted without being in the catalog")
+	t.expect_eq(room.lobby_config()["content_set_id"], own_set.id, "")
+	t.expect_eq(room.lobby_config()["content_set_name"], own_set.name, "guests must be able to see the set's name")
+	t.expect_eq(catalog.size(), 1, "a host-supplied set must not join the shared catalog")
+	t.expect_true(room.start(1, 1).has("state"), "the room must start with the host-supplied set")
+
+func test_picking_a_catalog_set_again_drops_the_hosts_own_set(t) -> void:
+	var room := _room()
+	room.configure(1, "", ["image_1", "image_2", "text_de"], {"mode": "all"}, TestHelpers.animal_set_triples())
+	room.configure(1, "animals_pairs", ["image_1", "text_de"], {"mode": "all"})
+	t.expect_eq(room.lobby_config()["content_set_id"], "animals_pairs", "")
+	t.expect_eq(room.configure(1, "animals_triples", ["image_1", "image_2", "text_de"], {"mode": "all"}), "unknown_content_set", "the dropped set must no longer be selectable by id")
