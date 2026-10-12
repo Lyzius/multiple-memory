@@ -322,10 +322,13 @@ user://server_content/    "Server"   auf dem Server, öffentlich für jede Lobby
 ```
 
 Fest eingebaute Sets gibt es nicht. `res://assets/content/` enthält nur das
-Beispiel-Set, und das wird beim ersten Start einmalig an den jeweiligen Ort
-kopiert (`ContentLibrary.seed_examples()`, eine Markierungsdatei verhindert,
-dass ein gelöschtes Beispiel wiederkommt). Danach ist es dort ein Set wie
-jedes andere.
+Beispiel-Set, und das kopiert ein Server beim ersten Start einmalig zu
+seinen Sets (`ContentLibrary.seed_examples()`, eine Markierungsdatei
+verhindert, dass ein gelöschtes Beispiel wiederkommt). Danach ist es dort
+ein Set wie jedes andere. Ein Gerät hat anfangs keine eigenen Sets: auch
+das lokale Spiel bietet die Sets des Servers an (`client/server_catalog.gd`
+fragt die Liste ab und holt ein Set mit Bildern, sobald es gespielt wird),
+dazu die privaten des Geräts. Ohne Verbindung bleiben nur die privaten.
 
 `client/ui/set_editor_view.gd` (nur in der Windows-App erreichbar, über
 "Sets bearbeiten" unten auf dem Startscreen - `add_connect_extra()`) legt Sets an und fragt pro Set, wohin;

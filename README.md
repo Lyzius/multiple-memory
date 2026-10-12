@@ -98,8 +98,9 @@ bietet:
   eine Lobby erstellen oder per Lobby-Code beitreten. Der Host wählt im
   Warteraum das Content-Set und startet, sobald mindestens zwei Spieler da
   sind.
-* **Lokal** (neben "Lobby erstellen") - Hotseat auf einem Gerät, ohne
-  Server/Netzwerk.
+* **Lokal** (neben "Lobby erstellen") - Hotseat auf einem Gerät. Zur Wahl
+  stehen die Sets des Servers und die eigenen privaten; ohne Verbindung
+  nur die privaten.
 * **Sets bearbeiten** (abgesetzt darunter, nur in der Windows-App) - der
   Set-Editor.
 

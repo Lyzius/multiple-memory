@@ -76,9 +76,9 @@ fragt der Editor, wo das Set liegen soll:
   Server-Passwort (siehe Projekt-README "Sets auf dem Server").
 
 `assets/content/` selbst enthält nur das Beispiel-Set. Es ist kein festes,
-eingebautes Set: beim ersten Start wird es einmalig zu den eigenen Sets
-des Geräts (bzw. des Servers) kopiert und ist dort ein Set wie jedes
-andere - änderbar und endgültig löschbar.
+eingebautes Set: ein Server kopiert es beim ersten Start einmalig zu
+seinen Sets, und dort ist es ein Set wie jedes andere - änderbar und
+endgültig löschbar.
 
 ## Bilder
 

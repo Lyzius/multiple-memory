@@ -7,9 +7,10 @@
 ##                pick them. Filled through the set editor's upload.
 ##
 ## There are no fixed, built-in sets. What ships with the project
-## (EXAMPLES_DIR) is only copied into one of the two places the first time
-## it is used (see seed_examples()) and is from then on a set like any
-## other there: it can be changed, and deleted for good.
+## (EXAMPLES_DIR) is only copied into a server's sets the first time that
+## server starts (see seed_examples()) and is from then on a set like any
+## other there: it can be changed, and deleted for good. A device starts
+## without sets of its own - it plays the server's, also locally.
 ##
 ## The file format and all reading/writing are ContentLoader's (game
 ## package); this only knows the places.

@@ -7,8 +7,21 @@
 extends SceneTree
 
 const MISS_REVEAL_WAIT := 1.1  # a bit more than main.gd's MISS_REVEAL_DELAY
+const TEST_SET_ID := "test_local_smoke_tmp"
+const TEST_SET_NAME := "Test Local Smoke Tmp"
 
+## Runs without any server: the set it plays is a private one on this
+## device, put there for the test and removed again afterwards.
 func _initialize() -> void:
+	var example: ContentSet = ContentLoader.load_all(ContentLibrary.EXAMPLES_DIR)[0]
+	var test_set := ContentSet.new(TEST_SET_ID, TEST_SET_NAME, example.roles, example.groups, example.images)
+	ContentLoader.save_to_directory(test_set, ContentLibrary.LOCAL_DIR)
+	var ok: bool = await _run()
+	ContentLoader.delete_from_directory(TEST_SET_ID, ContentLibrary.LOCAL_DIR)
+	print("PASS" if ok else "FAIL: see above")
+	quit(0 if ok else 1)
+
+func _run() -> bool:
 	var ok := true
 
 	var scene: PackedScene = load("res://client/scenes/main.tscn")
@@ -17,6 +30,7 @@ func _initialize() -> void:
 	# _ready() only fires once the tree processes a frame, not synchronously
 	# on add_child(), in this bare-SceneTree --script entry point.
 	await process_frame
+	main._lobby.server_url = ""
 
 	var setup_panel: Control = main.get_node("SetupPanel")
 	var game_screen: GameScreen = main._game_screen
@@ -40,9 +54,14 @@ func _initialize() -> void:
 	if main._lobby.visible or not setup_panel.visible or game_screen.visible:
 		print("FAIL: 'Lokal' must switch to the setup panel")
 		ok = false
-	if content_set_option.item_count == 0:
-		print("FAIL: the example set must appear in the setup screen")
-		ok = false
+	var test_item := -1
+	for i in range(content_set_option.item_count):
+		if content_set_option.get_item_text(i) == ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME:
+			test_item = i
+	if test_item == -1:
+		print("FAIL: this device's private sets must appear in the setup screen even without a server")
+		return false
+	content_set_option.select(test_item)
 
 	start_button.pressed.emit()
 
@@ -169,5 +188,4 @@ func _initialize() -> void:
 		print("FAIL: 'play again' must deal a fresh, face-down board")
 		ok = false
 
-	print("PASS" if ok else "FAIL: see above")
-	quit(0 if ok else 1)
+	return ok

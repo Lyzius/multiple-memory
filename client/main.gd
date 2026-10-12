@@ -40,7 +40,12 @@ var _game_screen: GameScreen
 var _board_view: BoardView
 var _set_editor: SetEditorView
 var _player_count_control: SegmentedControl
-var _available_sets: Array[ContentSet] = []
+## What the local setup offers, parallel to _content_set_option's items:
+## {"name": String, "set": ContentSet or null, "server_id": String}. A
+## server set (server_id != "") has no "set" until it was fetched once.
+var _set_choices_list: Array = []
+## Server sets fetched in full so far: id -> ContentSet.
+var _server_sets: Dictionary = {}
 var _player_colors: Dictionary = {}  # player_id -> GameColors.PLAYER_COLORS index, set at game start
 var _player_rows: Array = []  # [{name: LineEdit, color: PlayerColorPicker}, ...]
 var _game_generation := 0  # bumped whenever a game starts or is left, guards delayed updates below
@@ -54,8 +59,6 @@ var _last_player_colors: Dictionary = {}
 
 func _ready() -> void:
 	add_child(ContentScaler.new())
-	# First start on this device: the example set becomes one of its own.
-	ContentLibrary.seed_examples(ContentLibrary.LOCAL_DIR)
 	_local_controller = LocalGameController.new()
 	_local_controller.event_emitted.connect(_on_event)
 	_controller = _local_controller
@@ -110,25 +113,43 @@ func _show_setup() -> void:
 	_controller = _local_controller
 	_online = null
 	_game_screen.close_end_dialog()
-	_refresh_available_sets()
 	_show_only(_setup_panel)
 	_setup_error_label.text = ""
-	_start_button.disabled = _available_sets.is_empty()
-	if _available_sets.is_empty():
-		_setup_error_label.text = "Kein Content-Set gefunden."
+	_refresh_available_sets()
 
-## This device's sets - they may have changed in the set editor since the
-## last visit.
+## What can be played here: the server's public sets, then this device's
+## own private ones. The private ones are there at once; the server's
+## follow as soon as it answers, and are simply missing while it can't be
+## reached.
 func _refresh_available_sets() -> void:
-	var selected_id: String = ""
-	if _content_set_option.selected >= 0 and _content_set_option.selected < _available_sets.size():
-		selected_id = _available_sets[_content_set_option.selected].id
-	_available_sets = ContentLibrary.load_local()
+	var generation := _game_generation
+	var choices: Array = []
+	for set in ContentLibrary.load_local():
+		choices.append({"name": ContentLibrary.PRIVATE_NAME_FORMAT % set.name, "set": set, "server_id": ""})
+	_set_choices(choices)
+
+	var server_sets: Array = await ServerCatalog.list_sets(get_tree(), _lobby.server_url)
+	if generation != _game_generation or server_sets.is_empty():
+		return
+	var with_server: Array = []
+	for set_meta in server_sets:
+		with_server.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"]})
+	with_server.append_array(choices)
+	_set_choices(with_server)
+
+## Keeps whatever was selected selected, as far as it is still there.
+func _set_choices(choices: Array) -> void:
+	var selected_name: String = ""
+	if _content_set_option.selected >= 0 and _content_set_option.selected < _set_choices_list.size():
+		selected_name = _set_choices_list[_content_set_option.selected]["name"]
+	_set_choices_list = choices
 	_content_set_option.clear()
-	for i in range(_available_sets.size()):
-		_content_set_option.add_item(_available_sets[i].name)
-		if _available_sets[i].id == selected_id:
+	for i in range(choices.size()):
+		_content_set_option.add_item(choices[i]["name"])
+		if choices[i]["name"] == selected_name:
 			_content_set_option.select(i)
+	_start_button.disabled = choices.is_empty()
+	_setup_error_label.text = "Kein Content-Set gefunden." if choices.is_empty() else ""
 
 ## The parts of the local setup screen that are shared components rather
 ## than plain scene nodes: the same title as on the start screen, and the
@@ -173,9 +194,27 @@ func _rebuild_player_name_fields(count: int) -> void:
 		_player_rows.append({"name": name_field, "color": color_picker})
 
 func _on_start_pressed() -> void:
-	if _available_sets.is_empty():
+	if _set_choices_list.is_empty():
 		return
-	var set: ContentSet = _available_sets[_content_set_option.selected]
+	var choice: Dictionary = _set_choices_list[_content_set_option.selected]
+	# A server set is listed by name only and fetched in full - pictures
+	# included - the first time it is played.
+	if choice["set"] == null:
+		var generation := _game_generation
+		_start_button.disabled = true
+		_setup_error_label.text = "Lädt..."
+		var fetched: ContentSet = await ServerCatalog.get_set(get_tree(), _lobby.server_url, choice["server_id"])
+		if generation != _game_generation:
+			return
+		_start_button.disabled = false
+		if fetched == null:
+			_setup_error_label.text = "Set konnte nicht geladen werden."
+			return
+		_setup_error_label.text = ""
+		_server_sets[choice["server_id"]] = fetched
+		choice["set"] = fetched
+	var set: ContentSet = choice["set"]
+
 	var player_ids: Array = []
 	var player_names: Dictionary = {}
 	var player_colors: Dictionary = {}

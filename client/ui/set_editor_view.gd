@@ -28,19 +28,19 @@ const STORAGE_SERVER := "server"
 
 const BOX_WIDTH := 640
 const PICKER_WIDTH := 280
-## Width of a picture column; its height only when a picture is chosen -
-## an empty cell is as low as a text field, so rows stay compact.
-const PICTURE_CELL_WIDTH := 88
-const PICTURE_HEIGHT := 64
-const PICTURE_CELL_TEXT := "Bild"
+## A picture cell's button is always PICTURE_SIZE wide. With a picture it
+## is a square of that size; empty it is only as high as a text field, so
+## rows without pictures stay compact.
+const PICTURE_SIZE := 80
+const EMPTY_PICTURE_HEIGHT := 31
+const EMPTY_PICTURE_TEXT := "+"
 const REMOVE_BUTTON_WIDTH := 32
 const MEMBER_TYPE_WIDTH := 150
 const MEMBER_NAME_MAX_LENGTH := 30
 const MAX_COLUMNS := 6
 const MIN_GROUPS := 2
-const REQUEST_TIMEOUT_SECONDS := 5.0
 
-const NEW_SET_ITEM := "Neu"
+const NEW_SET_ITEM := "Neues Set"
 const SERVER_NAME_FORMAT := "%s (Server)"
 ## How a set is listed in the picker, by where it lives.
 const NAME_FORMATS := {
@@ -48,6 +48,7 @@ const NAME_FORMATS := {
 	STORAGE_SERVER: SERVER_NAME_FORMAT,
 }
 const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
+const MEMBER_PLACEHOLDER_FORMAT := "Gruppenmitglied %d"
 const INCOMPLETE_GROUP_MESSAGE := "Einträge fehlen."
 const MEMBER_MIX_MESSAGE := "Mindestens ein Bild und ein Text."
 const ERROR_MESSAGES := {
@@ -89,7 +90,7 @@ var _delete_button: Button
 var _status_label: Label
 var _file_dialog: FileDialog
 ## The picture cell the open file dialog is choosing a file for.
-var _picture_cell: Button
+var _picture_cell: Control
 
 static func is_available() -> bool:
 	return OS.has_feature("windows")
@@ -124,15 +125,14 @@ func build_ui() -> void:
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_name_edit = LineEdit.new()
-	_name_edit.placeholder_text = "Name"
+	_name_edit.placeholder_text = "Set-Name"
 	box.add_child(_name_edit)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_members_box = VBoxContainer.new()
 	box.add_child(_members_box)
 	_add_member_button = Button.new()
-	_add_member_button.text = "+"
-	_add_member_button.tooltip_text = "Mitglied hinzufügen"
+	_add_member_button.text = "Mitglied hinzufügen"
 	_add_member_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
 	_add_member_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_add_member_button.pressed.connect(_add_member)
@@ -152,8 +152,7 @@ func build_ui() -> void:
 	scroll.add_child(_groups_box)
 
 	var add_group_button := Button.new()
-	add_group_button.text = "+"
-	add_group_button.tooltip_text = "Gruppe hinzufügen"
+	add_group_button.text = "Gruppe hinzufügen"
 	add_group_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
 	add_group_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_group_button.pressed.connect(func(): _add_group())
@@ -284,6 +283,7 @@ func _start_new_set() -> void:
 	if _picker.item_count > 0:
 		_picker.select(0)
 	_name_edit.text = ""
+	_storage.select(STORAGE_LOCAL)
 	_set_columns([
 		{"id": "image_1", "type": ContentRole.TYPE_IMAGE, "name": ""},
 		{"id": "text_1", "type": ContentRole.TYPE_TEXT, "name": ""},
@@ -381,12 +381,13 @@ func _rebuild_members() -> void:
 	for child in _members_box.get_children():
 		_members_box.remove_child(child)
 		child.queue_free()
-	for column in _columns:
+	for i in range(_columns.size()):
+		var column: Dictionary = _columns[i]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 
 		var name_field := LineEdit.new()
-		name_field.placeholder_text = "Name"
+		name_field.placeholder_text = MEMBER_PLACEHOLDER_FORMAT % (i + 1)
 		name_field.text = column["name"]
 		name_field.max_length = MEMBER_NAME_MAX_LENGTH
 		name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -426,10 +427,15 @@ func _rebuild_header() -> void:
 		_header_row.remove_child(child)
 		child.queue_free()
 	for i in range(_columns.size()):
+		# A picture column is narrow: an unnamed member shows as what it
+		# is there ("Bild"/"Text"), a long name is cut off with an ellipsis.
+		var given: String = str(_columns[i]["name"]).strip_edges()
 		var label := Label.new()
-		label.text = _column_label(i)
+		label.text = given if given != "" else COLUMN_NAMES[_columns[i]["type"]]
+		label.tooltip_text = _column_label(i)
+		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
 		_size_like_cell(label, _columns[i])
 		_header_row.add_child(label)
@@ -437,18 +443,10 @@ func _rebuild_header() -> void:
 	corner.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 	_header_row.add_child(corner)
 
-## The name given to the member; while it has none, what it is ("Bild",
-## "Text", and from the second of a kind on "Bild 2", "Text 2", ...).
+## The name given to the member; while it has none, its number.
 func _column_label(index: int) -> String:
 	var given: String = str(_columns[index]["name"]).strip_edges()
-	if given != "":
-		return given
-	var number := 0
-	for i in range(index + 1):
-		if _columns[i]["type"] == _columns[index]["type"]:
-			number += 1
-	var kind: String = COLUMN_NAMES[_columns[index]["type"]]
-	return kind if number == 1 else "%s %d" % [kind, number]
+	return given if given != "" else MEMBER_PLACEHOLDER_FORMAT % (index + 1)
 
 # ---------------------------------------------------------------------------
 # Groups
@@ -465,7 +463,7 @@ func _add_group(values: Array = []) -> void:
 		row.add_child(cell)
 		if i < values.size():
 			if _columns[i]["type"] == ContentRole.TYPE_IMAGE:
-				_set_cell_picture(cell as Button, values[i])
+				_set_cell_picture(cell, values[i])
 			else:
 				(cell as LineEdit).text = values[i]
 	var remove_button := Button.new()
@@ -487,16 +485,20 @@ func _add_group(values: Array = []) -> void:
 func _make_cell(column: Dictionary) -> Control:
 	var cell: Control
 	if column["type"] == ContentRole.TYPE_IMAGE:
+		# The button sits in a holder as wide as the column, so the
+		# columns line up across rows with and without a picture.
+		var holder := CenterContainer.new()
 		var button := Button.new()
 		button.tooltip_text = "Bilddatei wählen"
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.pressed.connect(func():
-			_picture_cell = button
+			_picture_cell = holder
 			_file_dialog.popup_centered()
 		)
-		cell = button
-		_set_cell_picture(button, {})
+		holder.add_child(button)
+		cell = holder
+		_set_cell_picture(holder, {})
 	else:
 		var field := LineEdit.new()
 		field.placeholder_text = "Text"
@@ -508,11 +510,15 @@ func _make_cell(column: Dictionary) -> Control:
 ## Picture columns are fixed-width, text columns share what is left.
 func _size_like_cell(control: Control, column: Dictionary) -> void:
 	if column["type"] == ContentRole.TYPE_IMAGE:
-		control.custom_minimum_size.x = PICTURE_CELL_WIDTH
+		control.custom_minimum_size.x = PICTURE_SIZE
 	else:
 		control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func _set_cell_picture_from_file(cell: Button, path: String) -> void:
+## The button inside a picture cell.
+func _picture_button(cell: Control) -> Button:
+	return cell.get_child(0)
+
+func _set_cell_picture_from_file(cell: Control, path: String) -> void:
 	var result := ContentImages.from_file(path)
 	if result.has("error"):
 		_status_label.text = _readable(result["error"])
@@ -520,12 +526,16 @@ func _set_cell_picture_from_file(cell: Button, path: String) -> void:
 	_status_label.text = ""
 	_set_cell_picture(cell, result["image"])
 
-func _set_cell_picture(cell: Button, picture: Dictionary) -> void:
+## The picture itself ({} while none is chosen) sits in the cell's
+## "picture" meta. An empty cell is a flat "+" button, as low as a text
+## field; a chosen picture makes it a square showing the picture.
+func _set_cell_picture(cell: Control, picture: Dictionary) -> void:
 	cell.set_meta("picture", picture)
+	var button := _picture_button(cell)
 	var texture: Texture2D = null if picture.is_empty() else ContentImages.to_texture(picture)
-	cell.icon = texture
-	cell.text = "" if texture != null else PICTURE_CELL_TEXT
-	cell.custom_minimum_size.y = PICTURE_HEIGHT if texture != null else 0
+	button.icon = texture
+	button.text = "" if texture != null else EMPTY_PICTURE_TEXT
+	button.custom_minimum_size = Vector2(PICTURE_SIZE, PICTURE_SIZE if texture != null else EMPTY_PICTURE_HEIGHT)
 
 func _on_storage_selected(id) -> void:
 	_storage_id = id
@@ -585,7 +595,9 @@ func _build_set() -> Dictionary:
 
 	var roles: Array[ContentRole] = []
 	for i in range(_columns.size()):
-		roles.append(ContentRole.new(_columns[i]["id"], _columns[i]["type"], _column_label(i)))
+		# An unnamed member stays unnamed in the set - the placeholder is
+		# not a name.
+		roles.append(ContentRole.new(_columns[i]["id"], _columns[i]["type"], str(_columns[i]["name"]).strip_edges()))
 	return {"set": ContentSet.new(_id_for(set_name), set_name, roles, groups, images)}
 
 ## An edited set keeps its id (and so replaces itself) as long as it stays
@@ -661,26 +673,8 @@ func _reply_error(reply: Dictionary) -> String:
 func _readable(reason: String) -> String:
 	return ERROR_MESSAGES.get(reason, "Fehler: %s" % reason)
 
-## One request, one answer, over a short-lived connection of its own - the
-## editor is not part of any lobby. Returns {} if the server did not
-## answer in time.
 func _server_request(message: Dictionary) -> Dictionary:
-	var reply: Dictionary = {}
-	if server_url == "" or not is_inside_tree():
-		return reply
-	var client := NetworkClient.new()
-	client.connected.connect(func(): client.send(message))
-	client.message_received.connect(func(data: Dictionary):
-		if reply.is_empty():
-			reply.merge(data)
-	)
-	client.connect_to_url(server_url)
-	var deadline: float = Time.get_ticks_msec() + REQUEST_TIMEOUT_SECONDS * 1000.0
-	while reply.is_empty() and Time.get_ticks_msec() < deadline:
-		client.poll()
-		await get_tree().process_frame
-	client.close()
-	return reply
+	return await ServerCatalog.request(get_tree() if is_inside_tree() else null, server_url, message)
 
 # The server password is remembered on this device after it was accepted
 # once, in plain text next to the private sets - convenience for the one

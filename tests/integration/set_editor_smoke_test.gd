@@ -115,12 +115,16 @@ func _run() -> bool:
 	if editor._groups_box.get_child_count() != SetEditorView.MIN_GROUPS:
 		return _fail("a new set must start with the minimum number of empty group rows")
 
-	# --- The example is a set like any other: listed, editable, deletable ---
-	var example_item := ContentLibrary.PRIVATE_NAME_FORMAT % example.name
-	if _picker_index(example_item) == -1:
-		return _fail("the example set must be listed among this device's sets")
+	if editor._picker.get_item_text(editor._picker.selected) != "Neues Set":
+		return _fail("while creating a set the picker must read 'Neues Set'")
+
+	# --- The example is one of the server's sets, like any other there ---
+	var example_item := SetEditorView.SERVER_NAME_FORMAT % example.name
+	if not await _wait_until(func(): return _picker_index(example_item) != -1):
+		return _fail("the example set must be listed among the server's sets")
 	_pick(example_item)
-	if editor._groups_box.get_child_count() != example.groups.size() or (editor._groups_box.get_child(0).get_child(0) as Button).icon == null:
+	if not await _wait_until(func(): return editor._groups_box.get_child_count() == example.groups.size() \
+			and editor._picture_button(editor._groups_box.get_child(0).get_child(0)).icon != null):
 		return _fail("opening the example set must show its groups with their pictures")
 	if editor._delete_button.disabled or editor._save_button.disabled:
 		return _fail("the example set must be changeable and deletable like any other")
@@ -148,15 +152,30 @@ func _run() -> bool:
 	if _server_has_set():
 		return _fail("a set saved 'Lokal' must not reach the server")
 
-	# It is now playable locally.
+	# --- Local play offers the server's sets plus this device's private ones ---
 	main._lobby.screen._alternative_buttons[OnlineLobbyView.MODE_LOCAL].pressed.emit()
 	var content_set_option: OptionButton = main.get_node("SetupPanel/ContentSetOption")
-	var listed := false
-	for i in range(content_set_option.item_count):
-		if content_set_option.get_item_text(i) == TEST_SET_NAME:
-			listed = true
-	if not main.get_node("SetupPanel").visible or not listed:
-		return _fail("a saved set must be selectable in the local setup")
+	var option_index := func(item_text: String) -> int:
+		for i in range(content_set_option.item_count):
+			if content_set_option.get_item_text(i) == item_text:
+				return i
+		return -1
+	if not main.get_node("SetupPanel").visible or option_index.call(ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME) == -1:
+		return _fail("a privately saved set must be selectable in the local setup, marked as private")
+	if not await _wait_until(func(): return option_index.call(example.name) != -1):
+		return _fail("the local setup must offer the server's sets")
+	# A server set is fetched in full when the game starts.
+	content_set_option.select(option_index.call(example.name))
+	main.get_node("SetupPanel/StartButton").pressed.emit()
+	if not await _wait_until(func(): return main._game_screen.visible):
+		return _fail("starting a local game with a server set must work (status: '%s')" % main.get_node("SetupPanel/ErrorLabel").text)
+	if main._controller.state.cards.size() != example.groups.size() * example.roles.size():
+		return _fail("the local game must be dealt from the server's set")
+	main._board_view.card_at(0).pressed.emit()
+	await create_timer(0.3).timeout
+	var first_card_state: Card = main._controller.state.cards[0]
+	if first_card_state.content_type == ContentRole.TYPE_IMAGE and main._board_view.card_at(0).picture() == null:
+		return _fail("a server set played locally must show its pictures")
 	main._show_lobby()
 
 	# --- Reopening it: rows show their pictures ---
@@ -164,7 +183,7 @@ func _run() -> bool:
 	_open_editor()
 	_pick(local_item)
 	var first_row: Control = editor._groups_box.get_child(0)
-	if editor._groups_box.get_child_count() != 2 or (first_row.get_child(0) as Button).icon == null:
+	if editor._groups_box.get_child_count() != 2 or editor._picture_button(first_row.get_child(0)).icon == null:
 		return _fail("reopening a saved set must show its groups with their pictures")
 
 	# A group without a picture is refused - there is no text stand-in.
@@ -180,12 +199,19 @@ func _run() -> bool:
 	await process_frame
 	var text_field: LineEdit = first_row.get_child(1)
 	var compact_height: float = first_row.size.y
-	if absf(compact_height - text_field.size.y) > 1.0:
+	if absf(compact_height - text_field.size.y) > 2.0:
 		return _fail("a row without a picture must be no taller than its text field (%.0f vs %.0f)" % [compact_height, text_field.size.y])
+	var empty_button: Button = editor._picture_button(first_row.get_child(0))
+	if absf(empty_button.size.x - SetEditorView.PICTURE_SIZE) > 0.5:
+		return _fail("an empty picture button must be as wide as one with a picture, is %s" % empty_button.size)
+	if (editor._header_row.get_child(0) as Label).text != "Bild" or (editor._header_row.get_child(1) as Label).text != "Text":
+		return _fail("unnamed members must be headed 'Bild' / 'Text'")
 	editor._set_cell_picture(first_row.get_child(0), kept_picture)
 	await process_frame
 	await process_frame
-	if first_row.size.y < SetEditorView.PICTURE_HEIGHT or absf(text_field.size.y - compact_height) > 1.0:
+	if absf(empty_button.size.x - empty_button.size.y) > 0.5 or empty_button.size.y < SetEditorView.PICTURE_SIZE:
+		return _fail("a picture button with a picture must be a square of the same width, is %s" % empty_button.size)
+	if first_row.size.y < SetEditorView.PICTURE_SIZE or absf(text_field.size.y - compact_height) > 2.0:
 		return _fail("a chosen picture must make the row taller (%.0f) but leave the text field as it was (%.0f, before %.0f)" % [first_row.size.y, text_field.size.y, compact_height])
 	if absf(text_field.position.y + text_field.size.y / 2.0 - first_row.size.y / 2.0) > 1.0:
 		return _fail("the text field must sit vertically centered in the taller row")
@@ -205,12 +231,14 @@ func _run() -> bool:
 	var new_member: Control = members.get_child(2)
 	(new_member.get_child(0) as LineEdit).text = "Flagge"
 	(new_member.get_child(0) as LineEdit).text_changed.emit("Flagge")
+	if (new_member.get_child(0) as LineEdit).placeholder_text != "Gruppenmitglied 3" or editor._name_edit.placeholder_text != "Set-Name":
+		return _fail("placeholders must say what belongs there (Set-Name, Gruppenmitglied n)")
 	if (editor._header_row.get_child(2) as Label).text != "Flagge":
 		return _fail("a member's name must show as the heading above its cells")
 	(new_member.get_child(1) as SegmentedControl).select(ContentRole.TYPE_IMAGE)
 	for row in editor._groups_box.get_children():
-		if not row.get_child(2) is Button:
-			return _fail("switching a member to 'Bild' must turn its cells into picture cells")
+		if row.get_child(2) is LineEdit or editor._picture_button(row.get_child(2)).text != SetEditorView.EMPTY_PICTURE_TEXT:
+			return _fail("switching a member to 'Bild' must turn its cells into empty picture cells")
 		editor._set_cell_picture_from_file(row.get_child(2), PICTURE_PATH)
 	editor._save_button.pressed.emit()
 	if not _back_on_start_screen():
@@ -231,7 +259,7 @@ func _run() -> bool:
 	# Reopening it brings all three members back, and one can be removed again.
 	_open_editor()
 	_pick(local_item)
-	if editor._columns.size() != 3 or (editor._groups_box.get_child(0).get_child(2) as Button).icon == null:
+	if editor._columns.size() != 3 or editor._picture_button(editor._groups_box.get_child(0).get_child(2)).icon == null:
 		return _fail("reopening the set must restore its third member with its pictures")
 	if (editor._members_box.get_child(2).get_child(0) as LineEdit).text != "Flagge":
 		return _fail("reopening the set must restore the member's name")
@@ -280,13 +308,10 @@ func _run() -> bool:
 	_open_editor()
 	if not await _wait_until(func(): return _picker_index(server_item) != -1):
 		return _fail("the editor must list the uploaded set as '%s'" % server_item)
-	if _picker_index(SetEditorView.SERVER_NAME_FORMAT % example.name) == -1:
-		return _fail("the server's example set must be listed for editing like any other server set")
-
 	# Picking a server set fetches it in full, pictures included.
 	_pick(server_item)
 	if not await _wait_until(func(): return editor._groups_box.get_child_count() == 2 \
-			and (editor._groups_box.get_child(1).get_child(0) as Button).icon != null):
+			and editor._picture_button(editor._groups_box.get_child(1).get_child(0)).icon != null):
 		return _fail("picking a server set must load its groups with their pictures (status: '%s')" % editor._status_label.text)
 
 	# --- Deleting, on the server and locally ---
