@@ -21,7 +21,12 @@ func _initialize() -> void:
 			bind = arg.substr(7)
 
 	var admin_token := OS.get_environment(ADMIN_TOKEN_ENV)
-	_server = GameServer.new(ContentLibrary.load_bundled(), admin_token, ContentLibrary.SERVER_DIR)
+	# First start of this server: the example set becomes one of its own -
+	# from then on changeable and deletable through the set editor like
+	# every other set here.
+	ContentLibrary.seed_examples(ContentLibrary.SERVER_DIR)
+	var no_extra_sets: Array[ContentSet] = []
+	_server = GameServer.new(no_extra_sets, admin_token, ContentLibrary.SERVER_DIR)
 	var content_sets := _server.room_manager.get_content_sets()
 	if content_sets.is_empty():
 		push_error("No content sets found - the server cannot start any game without at least one.")

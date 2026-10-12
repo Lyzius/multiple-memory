@@ -54,6 +54,8 @@ var _last_player_colors: Dictionary = {}
 
 func _ready() -> void:
 	add_child(ContentScaler.new())
+	# First start on this device: the example set becomes one of its own.
+	ContentLibrary.seed_examples(ContentLibrary.LOCAL_DIR)
 	_local_controller = LocalGameController.new()
 	_local_controller.event_emitted.connect(_on_event)
 	_controller = _local_controller
@@ -115,21 +117,16 @@ func _show_setup() -> void:
 	if _available_sets.is_empty():
 		_setup_error_label.text = "Kein Content-Set gefunden."
 
-## Bundled sets plus this device's own - the latter may have changed in
-## the set editor since the last visit.
+## This device's sets - they may have changed in the set editor since the
+## last visit.
 func _refresh_available_sets() -> void:
 	var selected_id: String = ""
 	if _content_set_option.selected >= 0 and _content_set_option.selected < _available_sets.size():
 		selected_id = _available_sets[_content_set_option.selected].id
-	_available_sets = ContentLibrary.load_bundled()
-	var local_sets := ContentLibrary.load_local()
+	_available_sets = ContentLibrary.load_local()
 	_content_set_option.clear()
-	for set in _available_sets:
-		_content_set_option.add_item(set.name)
-	for set in local_sets:
-		_content_set_option.add_item(ContentLibrary.PRIVATE_NAME_FORMAT % set.name)
-	_available_sets.append_array(local_sets)
 	for i in range(_available_sets.size()):
+		_content_set_option.add_item(_available_sets[i].name)
 		if _available_sets[i].id == selected_id:
 			_content_set_option.select(i)
 

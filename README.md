@@ -123,9 +123,10 @@ mit `-- --server=ws://localhost:9081` starten.
 
 ## Sets auf dem Server
 
-Welche Sets ein Host im Warteraum wählen kann, bestimmt der Server: die
-mitgelieferten aus `assets/content/` plus alles, was über den Set-Editor
-der Windows-App "Auf dem Server" gespeichert wurde. Dazu kommen beim Host
+Welche Sets ein Host im Warteraum wählen kann, bestimmt der Server: alles,
+was über den Set-Editor der Windows-App auf dem "Server" gespeichert wurde
+- anfangs nur das Beispiel-Set, das wie jedes andere geändert oder
+gelöscht werden kann. Dazu kommen beim Host
 selbst seine privaten ("Nur lokal") Sets - die schickt sein Client für
 genau diese Lobby mit, ohne dass sie öffentlich werden.
 

@@ -10,27 +10,21 @@ var room_manager: HolidayMemoryRoomManager
 ## Shared secret for changing the public set catalog (save_content_set/
 ## delete_content_set). Empty = nobody can.
 var _admin_token: String
-## Where uploaded sets are kept so they survive a restart; "" = nowhere.
+## Where this server's sets live, so they survive a restart; "" = nowhere.
 var _upload_dir: String
-## Sets that came with the project - never replaced or deleted remotely.
-var _bundled_ids: Dictionary = {}
-
 var _tcp := TCPServer.new()
 var _peers: Dictionary = {}  # peer_id -> WebSocketPeer
 var _next_peer_id := 1
 
-## bundled_sets: the sets shipped with the project. Sets uploaded earlier
-## are loaded from upload_dir on top of them.
-func _init(bundled_sets: Array[ContentSet], admin_token: String = "", upload_dir: String = "") -> void:
+## initial_sets: sets to offer besides whatever upload_dir holds - what a
+## test hands in; the real server keeps all of its sets in upload_dir.
+func _init(initial_sets: Array[ContentSet], admin_token: String = "", upload_dir: String = "") -> void:
 	_admin_token = admin_token
 	_upload_dir = upload_dir
-	room_manager = HolidayMemoryRoomManager.new(bundled_sets)
-	for set in bundled_sets:
-		_bundled_ids[set.id] = true
+	room_manager = HolidayMemoryRoomManager.new(initial_sets)
 	if upload_dir != "":
 		for set in ContentLoader.load_all(upload_dir):
-			if not _bundled_ids.has(set.id):
-				room_manager.upsert_content_set(set)
+			room_manager.upsert_content_set(set)
 
 func start(port: int, bind_address: String = "*") -> int:
 	return _tcp.listen(port, bind_address)
@@ -218,13 +212,11 @@ func _handle_return_to_lobby(peer_id: int) -> void:
 ## The public catalog - set content is no secret, only where a card lies
 ## during a Partie is. Without the pictures, which would make this one
 ## message grow with every set; get_content_set fetches one set in full.
-## "editable" marks what save/delete accept.
 func _handle_list_content_sets(peer_id: int) -> void:
 	var sets: Array = []
 	for set in room_manager.get_content_sets():
 		var set_data := set.to_dict()
 		set_data.erase("images")
-		set_data["editable"] = not _bundled_ids.has(set.id)
 		sets.append(set_data)
 	_send(peer_id, {"type": "content_sets", "sets": sets})
 
@@ -255,8 +247,6 @@ func _handle_save_content_set(peer_id: int, data: Dictionary) -> void:
 		_send(peer_id, {"type": "error", "reason": "invalid_content_set"})
 		return
 	var error := ContentLoader.validate(set_data)
-	if error == "" and _bundled_ids.has(set_data["id"]):
-		error = "set_id_reserved"
 	if error != "":
 		_send(peer_id, {"type": "error", "reason": error})
 		return
@@ -273,7 +263,7 @@ func _handle_delete_content_set(peer_id: int, data: Dictionary) -> void:
 	if not _is_admin(peer_id, data):
 		return
 	var set_id: String = str(data.get("id", ""))
-	if _bundled_ids.has(set_id) or not room_manager.remove_content_set(set_id):
+	if not room_manager.remove_content_set(set_id):
 		_send(peer_id, {"type": "error", "reason": "file_not_found"})
 		return
 	if _upload_dir != "":

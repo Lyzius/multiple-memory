@@ -1,8 +1,9 @@
 ## Real smoke test for the set editor, through the actual main.tscn and a
-## real GameServer on a local port: a set saved "Nur lokal" lands on this
-## device only, a set saved "Auf dem Server" needs the server's password
-## and then shows up in the server's public catalog, and both can be
-## deleted again. Cleans up everything it writes.
+## real GameServer on a local port: a set saved "Lokal" lands on this
+## device only, a set saved to the "Server" needs the server's password
+## and then shows up in the server's public catalog, saving leads straight
+## back to the start screen, and both kinds can be deleted again. Cleans
+## up everything it writes.
 ##   godot --headless --path . --script res://tests/integration/set_editor_smoke_test.gd
 extends SceneTree
 
@@ -16,6 +17,8 @@ const PICTURE_PATH := "user://test_picture.png"
 const WAIT_TIMEOUT_MS := 8000
 
 var server: GameServer
+var main: Control
+var editor: SetEditorView
 
 func _initialize() -> void:
 	var ok: bool = await _run()
@@ -42,31 +45,40 @@ func _wait_until(predicate: Callable) -> bool:
 
 func _clean_up() -> void:
 	ContentLoader.delete_from_directory(TEST_SET_ID, ContentLibrary.LOCAL_DIR)
-	ContentLoader.delete_from_directory(TEST_SET_ID, SERVER_DIR)
+	for file_name in [TEST_SET_ID + ".json", "beispiel.json", ContentLibrary.SEEDED_MARKER]:
+		DirAccess.remove_absolute(SERVER_DIR.path_join(file_name))
 	DirAccess.remove_absolute(SERVER_DIR)
 	DirAccess.remove_absolute(SETTINGS_PATH)
 	DirAccess.remove_absolute(PICTURE_PATH)
 
-func _server_has_set() -> bool:
+func _server_has_set(set_id: String = TEST_SET_ID) -> bool:
 	for set in server.room_manager.get_content_sets():
-		if set.id == TEST_SET_ID:
+		if set.id == set_id:
 			return true
 	return false
 
-func _picker_index(editor: SetEditorView, item_text: String) -> int:
+func _picker_index(item_text: String) -> int:
 	for i in range(editor._picker.item_count):
 		if editor._picker.get_item_text(i) == item_text:
 			return i
 	return -1
 
-func _pick(editor: SetEditorView, item_text: String) -> void:
-	var index := _picker_index(editor, item_text)
+func _pick(item_text: String) -> void:
+	var index := _picker_index(item_text)
 	editor._picker.select(index)
 	editor._picker.item_selected.emit(index)
 
+## From the start screen into the editor, the way a click does it.
+func _open_editor() -> bool:
+	main._lobby.edit_sets_button.pressed.emit()
+	return editor.visible and not main._lobby.visible
+
+func _back_on_start_screen() -> bool:
+	return main._lobby.visible and not editor.visible
+
 ## Two picture files as a user would pick them in the file dialog (which
 ## itself is the operating system's and can't be driven from here).
-func _fill_form(editor: SetEditorView) -> void:
+func _fill_form() -> void:
 	editor._name_edit.text = TEST_SET_NAME
 	var rows: Array = editor._groups_box.get_children()
 	var texts := ["Test", "Mikroskop"]
@@ -79,49 +91,87 @@ func _fill_form(editor: SetEditorView) -> void:
 
 func _run() -> bool:
 	_clean_up()
-	server = GameServer.new(ContentLibrary.load_bundled(), SERVER_PASSWORD, SERVER_DIR)
+	ContentLibrary.seed_examples(SERVER_DIR)
+	var no_sets: Array[ContentSet] = []
+	server = GameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	if server.start(PORT) != OK:
 		return _fail("the test server could not listen on port %d" % PORT)
+	var example: ContentSet = ContentLoader.load_all(ContentLibrary.EXAMPLES_DIR)[0]
+	if not _server_has_set(example.id):
+		return _fail("a server starting for the first time must offer the example set")
 
-	var main: Control = load("res://client/scenes/main.tscn").instantiate()
+	main = load("res://client/scenes/main.tscn").instantiate()
 	get_root().add_child(main)
 	await process_frame
 	main._lobby.server_url = "ws://127.0.0.1:%d" % PORT
-	var editor: SetEditorView = main._set_editor
+	editor = main._set_editor
 	editor.settings_path = SETTINGS_PATH
 
 	var edit_button: Button = main._lobby.edit_sets_button
 	if edit_button == null or not edit_button.is_visible_in_tree():
 		return _fail("the Windows app must offer 'Sets bearbeiten' on the start screen")
-	edit_button.pressed.emit()
-	if not editor.visible or main._lobby.visible:
+	if not _open_editor():
 		return _fail("'Sets bearbeiten' must switch to the set editor")
 	if editor._groups_box.get_child_count() != SetEditorView.MIN_GROUPS:
 		return _fail("a new set must start with the minimum number of empty group rows")
 
+	# --- The example is a set like any other: listed, editable, deletable ---
+	var example_item := ContentLibrary.PRIVATE_NAME_FORMAT % example.name
+	if _picker_index(example_item) == -1:
+		return _fail("the example set must be listed among this device's sets")
+	_pick(example_item)
+	if editor._groups_box.get_child_count() != example.groups.size() or (editor._groups_box.get_child(0).get_child(0) as Button).icon == null:
+		return _fail("opening the example set must show its groups with their pictures")
+	if editor._delete_button.disabled or editor._save_button.disabled:
+		return _fail("the example set must be changeable and deletable like any other")
+	_pick(SetEditorView.NEW_SET_ITEM)
+
 	# --- Incomplete input is refused with a readable message ---
 	var local_path := ContentLibrary.LOCAL_DIR.path_join(TEST_SET_ID + ".json")
 	editor._save_button.pressed.emit()
-	if editor._status_label.text == "" or FileAccess.file_exists(local_path):
-		return _fail("saving an empty form must be refused, not write a file")
+	if editor._status_label.text == "" or FileAccess.file_exists(local_path) or not editor.visible:
+		return _fail("saving an empty form must be refused, not write a file or leave the editor")
 
-	# --- "Nur lokal": a private file on this device, nothing on the server ---
-	_fill_form(editor)
+	# --- "Lokal": a private file on this device, nothing on the server,
+	# and saving leads straight back to the start screen ---
+	_fill_form()
 	editor._save_button.pressed.emit()
 	if not FileAccess.file_exists(local_path):
 		return _fail("saving locally must write %s (status: '%s')" % [local_path, editor._status_label.text])
+	if not _back_on_start_screen():
+		return _fail("a successful save must lead straight back to the start screen")
 	var loaded: Dictionary = ContentLoader.load_from_file(local_path)
 	if not loaded.has("set") or loaded["set"].groups.size() != 2 or loaded["set"].name != TEST_SET_NAME:
 		return _fail("the saved file must be loadable and contain exactly what was entered (%s)" % loaded.get("error", ""))
-	if loaded["set"].images.size() != 2 or (editor._groups_box.get_child(0).get_child(0) as Button).icon == null:
-		return _fail("each group's picture must be stored in the set and shown in its row")
+	if loaded["set"].images.size() != 2:
+		return _fail("each group's picture must be stored in the set")
+	if _server_has_set():
+		return _fail("a set saved 'Lokal' must not reach the server")
+
+	# It is now playable locally.
+	main._lobby.screen._alternative_buttons[OnlineLobbyView.MODE_LOCAL].pressed.emit()
+	var content_set_option: OptionButton = main.get_node("SetupPanel/ContentSetOption")
+	var listed := false
+	for i in range(content_set_option.item_count):
+		if content_set_option.get_item_text(i) == TEST_SET_NAME:
+			listed = true
+	if not main.get_node("SetupPanel").visible or not listed:
+		return _fail("a saved set must be selectable in the local setup")
+	main._show_lobby()
+
+	# --- Reopening it: rows show their pictures ---
+	var local_item := ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME
+	_open_editor()
+	_pick(local_item)
+	var first_row: Control = editor._groups_box.get_child(0)
+	if editor._groups_box.get_child_count() != 2 or (first_row.get_child(0) as Button).icon == null:
+		return _fail("reopening a saved set must show its groups with their pictures")
 
 	# A group without a picture is refused - there is no text stand-in.
-	var first_row: Control = editor._groups_box.get_child(0)
 	var kept_picture: Dictionary = first_row.get_child(0).get_meta("picture")
 	editor._set_cell_picture(first_row.get_child(0), {})
 	editor._save_button.pressed.emit()
-	if editor._status_label.text != SetEditorView.INCOMPLETE_GROUP_MESSAGE:
+	if editor._status_label.text != SetEditorView.INCOMPLETE_GROUP_MESSAGE or not editor.visible:
 		return _fail("a group without a picture must be refused, got '%s'" % editor._status_label.text)
 
 	# --- Row layout: compact while empty, a chosen picture makes the row
@@ -145,7 +195,7 @@ func _run() -> bool:
 	# --- Members: named per set, each a picture or a text, any number ---
 	var members: VBoxContainer = editor._members_box
 	if members.get_child_count() != 2 or not (members.get_child(0).get_child(2) as Button).disabled:
-		return _fail("a new set must start with two members, neither of them removable")
+		return _fail("a pairs set must have two members, neither of them removable")
 	editor._add_member_button.pressed.emit()
 	if members.get_child_count() != 3 or (members.get_child(0).get_child(2) as Button).disabled:
 		return _fail("adding a member must add its line and make members removable")
@@ -163,9 +213,11 @@ func _run() -> bool:
 			return _fail("switching a member to 'Bild' must turn its cells into picture cells")
 		editor._set_cell_picture_from_file(row.get_child(2), PICTURE_PATH)
 	editor._save_button.pressed.emit()
+	if not _back_on_start_screen():
+		return _fail("saving the changed set must lead back to the start screen (status: '%s')" % editor._status_label.text)
 	loaded = ContentLoader.load_from_file(local_path)
 	if not loaded.has("set") or loaded["set"].roles.size() != 3 or loaded["set"].images.size() != 4:
-		return _fail("a set with three members must save three roles and one picture per picture cell (%s)" % loaded.get("error", editor._status_label.text))
+		return _fail("a set with three members must save three roles and one picture per picture cell (%s)" % loaded.get("error", ""))
 	var triple_set: ContentSet = loaded["set"]
 	if triple_set.roles[2].label != "Flagge" or triple_set.roles[2].content_type != ContentRole.TYPE_IMAGE:
 		return _fail("the member's name and kind must be saved with the set")
@@ -174,9 +226,11 @@ func _run() -> bool:
 		role_ids.append(role.id)
 	var started: Dictionary = Rules.start_game(triple_set, role_ids, {"mode": "all"}, [1, 2], {1: "A", 2: "B"}, 1)
 	if not started.has("state") or started["state"].group_size != 3 or started["state"].cards.size() != 6:
-		return _fail("the three-column set must be playable as groups of three (%s)" % started.get("error", ""))
-	# Reopening it brings all three columns back, and one can be removed again.
-	_pick(editor, ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME)
+		return _fail("the three-member set must be playable as groups of three (%s)" % started.get("error", ""))
+
+	# Reopening it brings all three members back, and one can be removed again.
+	_open_editor()
+	_pick(local_item)
 	if editor._columns.size() != 3 or (editor._groups_box.get_child(0).get_child(2) as Button).icon == null:
 		return _fail("reopening the set must restore its third member with its pictures")
 	if (editor._members_box.get_child(2).get_child(0) as LineEdit).text != "Flagge":
@@ -186,50 +240,34 @@ func _run() -> bool:
 	(editor._members_box.get_child(0).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
 	(editor._members_box.get_child(2).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
 	editor._save_button.pressed.emit()
-	if editor._status_label.text != SetEditorView.MEMBER_MIX_MESSAGE:
+	if editor._status_label.text != SetEditorView.MEMBER_MIX_MESSAGE or not editor.visible:
 		return _fail("a set with only text members must be refused, got '%s'" % editor._status_label.text)
-
 	(editor._members_box.get_child(2).get_child(2) as Button).pressed.emit()
 	if editor._columns.size() != 2 or editor._groups_box.get_child(0).get_child_count() != 3:
 		return _fail("removing a member must remove its cell from every group")
-	if _server_has_set():
-		return _fail("a set saved 'Nur lokal' must not reach the server")
 
-	# It is now playable locally, marked as private.
-	var local_item := ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME
-	editor.closed.emit()
-	if not main._lobby.visible or editor.visible:
-		return _fail("leaving the editor must lead back to the start screen")
-	main._lobby.screen._alternative_buttons[OnlineLobbyView.MODE_LOCAL].pressed.emit()
-	var content_set_option: OptionButton = main.get_node("SetupPanel/ContentSetOption")
-	var listed := false
-	for i in range(content_set_option.item_count):
-		if content_set_option.get_item_text(i) == local_item:
-			listed = true
-	if not main.get_node("SetupPanel").visible or not listed:
-		return _fail("a private set must be selectable in the local setup")
-	main._show_lobby()
-
-	# --- "Auf dem Server": needs the right password ---
-	edit_button.pressed.emit()
-	_fill_form(editor)
+	# --- "Server": needs the right password ---
+	_pick(SetEditorView.NEW_SET_ITEM)
+	_fill_form()
 	editor._storage.select(SetEditorView.STORAGE_SERVER)
 	if not editor._password_edit.visible:
-		return _fail("choosing 'Auf dem Server' must ask for the server password")
+		return _fail("choosing 'Server' must ask for the server password")
 	editor._password_edit.text = "wrong"
 	editor._save_button.pressed.emit()
 	if not await _wait_until(func(): return editor._status_label.text == SetEditorView.ERROR_MESSAGES["invalid_token"]):
 		return _fail("a wrong password must be reported, got '%s'" % editor._status_label.text)
-	if _server_has_set():
-		return _fail("a wrong password must not change the server's catalog")
+	if _server_has_set() or not editor.visible:
+		return _fail("a wrong password must not change the server's catalog or leave the editor")
 
 	editor._password_edit.text = SERVER_PASSWORD
 	editor._save_button.pressed.emit()
-	if not await _wait_until(_server_has_set):
+	if not await _wait_until(func(): return _server_has_set()):
 		return _fail("with the right password the set must appear in the server's catalog (status: '%s')" % editor._status_label.text)
+	if not await _wait_until(_back_on_start_screen):
+		return _fail("a successful upload must lead back to the start screen")
 	if not FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):
 		return _fail("the server must persist an uploaded set so it survives a restart")
-	var restarted := GameServer.new(ContentLibrary.load_bundled(), SERVER_PASSWORD, SERVER_DIR)
+	var restarted := GameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	var survived := false
 	for set in restarted.room_manager.get_content_sets():
 		if set.id == TEST_SET_ID:
@@ -237,26 +275,30 @@ func _run() -> bool:
 	if not survived:
 		return _fail("a freshly started server must load the uploaded set again")
 
-	# The editor lists it as a server set once its own reload went through.
+	# --- Server sets, the example among them, are listed for editing ---
 	var server_item := SetEditorView.SERVER_NAME_FORMAT % TEST_SET_NAME
-	if not await _wait_until(func(): return _picker_index(editor, server_item) != -1):
+	_open_editor()
+	if not await _wait_until(func(): return _picker_index(server_item) != -1):
 		return _fail("the editor must list the uploaded set as '%s'" % server_item)
+	if _picker_index(SetEditorView.SERVER_NAME_FORMAT % example.name) == -1:
+		return _fail("the server's example set must be listed for editing like any other server set")
 
-	# --- Deleting, on the server and locally ---
 	# Picking a server set fetches it in full, pictures included.
-	_pick(editor, server_item)
+	_pick(server_item)
 	if not await _wait_until(func(): return editor._groups_box.get_child_count() == 2 \
 			and (editor._groups_box.get_child(1).get_child(0) as Button).icon != null):
 		return _fail("picking a server set must load its groups with their pictures (status: '%s')" % editor._status_label.text)
+
+	# --- Deleting, on the server and locally ---
 	editor._delete_button.pressed.emit()
 	if not await _wait_until(func(): return not _server_has_set()):
 		return _fail("deleting a server set must remove it from the server's catalog (status: '%s')" % editor._status_label.text)
 	if FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):
 		return _fail("deleting a server set must also remove its file on the server")
 
-	if not await _wait_until(func(): return _picker_index(editor, local_item) != -1 and _picker_index(editor, server_item) == -1):
+	if not await _wait_until(func(): return _picker_index(local_item) != -1 and _picker_index(server_item) == -1):
 		return _fail("after deleting the server set only the private copy must still be listed")
-	_pick(editor, local_item)
+	_pick(local_item)
 	editor._delete_button.pressed.emit()
 	if not await _wait_until(func(): return not FileAccess.file_exists(local_path)):
 		return _fail("deleting a private set must remove its file")

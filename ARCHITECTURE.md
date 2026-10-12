@@ -209,9 +209,9 @@ Client ◀──{"type":"state_update", "state":..., "events":...}── GameSer
   Room/RoomManager. `play_again` ist eine Stimme, kein Befehl: jede Stimme
   geht als `advance_update` (n/N) an alle, erst wenn alle im Room gestimmt
   haben, startet die nächste Partie. `return_to_lobby` bleibt dem Host
-  vorbehalten. Dazu drei Nachrichten außerhalb jedes Rooms für den
-  Set-Katalog (`list_content_sets`, `save_content_set`,
-  `delete_content_set`), siehe "Content-Sets: drei Orte".
+  vorbehalten. Dazu Nachrichten außerhalb jedes Rooms für den
+  Set-Katalog (`list_content_sets`, `get_content_set`, `save_content_set`,
+  `delete_content_set`), siehe "Content-Sets: zwei Orte".
 * `server/main.gd` - CLI-Einstiegspunkt (`--port=`/`--bind=`, Default
   Port 9081), pollt den Server jeden Frame über `SceneTree._process()`.
 
@@ -314,16 +314,22 @@ Farbe ist rein eine Client-Angelegenheit (nicht Teil von `PlayerState`/
 wird wie in `Room.player_colors` als Index in `GameColors.PLAYER_COLORS`
 geführt.
 
-## Content-Sets: drei Orte (`client/content_library.gd`)
+## Content-Sets: zwei Orte (`client/content_library.gd`)
 
 ```
-res://assets/content/     mitgeliefert      Client und Server; im Editor nicht änderbar
-user://content/           "Nur lokal"       privat auf diesem Gerät
-user://server_content/    "Auf dem Server"  auf dem Server, öffentlich für jede Lobby
+user://content/           "Lokal"    privat auf diesem Gerät
+user://server_content/    "Server"   auf dem Server, öffentlich für jede Lobby
 ```
+
+Fest eingebaute Sets gibt es nicht. `res://assets/content/` enthält nur das
+Beispiel-Set, und das wird beim ersten Start einmalig an den jeweiligen Ort
+kopiert (`ContentLibrary.seed_examples()`, eine Markierungsdatei verhindert,
+dass ein gelöschtes Beispiel wiederkommt). Danach ist es dort ein Set wie
+jedes andere.
 
 `client/ui/set_editor_view.gd` (nur in der Windows-App erreichbar, über
-"Sets bearbeiten" unten auf dem Startscreen - `add_connect_extra()`) legt Sets an und fragt pro Set, wohin.
+"Sets bearbeiten" unten auf dem Startscreen - `add_connect_extra()`) legt Sets an und fragt pro Set, wohin;
+erfolgreiches Speichern führt direkt zurück zum Startscreen.
 Ein Set ist dort eine Tabelle - Spalten sind die Rollen (`ContentRole`,
 Bild oder Text, frei erweiterbar), Zeilen die Gruppen; mit drei Spalten
 besteht jede Gruppe aus drei Kärtchen.

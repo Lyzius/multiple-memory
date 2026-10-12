@@ -32,7 +32,7 @@ const PICKER_WIDTH := 280
 ## an empty cell is as low as a text field, so rows stay compact.
 const PICTURE_CELL_WIDTH := 88
 const PICTURE_HEIGHT := 64
-const PICTURE_CELL_TEXT := "Bild..."
+const PICTURE_CELL_TEXT := "Bild"
 const REMOVE_BUTTON_WIDTH := 32
 const MEMBER_TYPE_WIDTH := 150
 const MEMBER_NAME_MAX_LENGTH := 30
@@ -40,19 +40,23 @@ const MAX_COLUMNS := 6
 const MIN_GROUPS := 2
 const REQUEST_TIMEOUT_SECONDS := 5.0
 
-const NEW_SET_ITEM := "Neues Set"
+const NEW_SET_ITEM := "Neu"
 const SERVER_NAME_FORMAT := "%s (Server)"
+## How a set is listed in the picker, by where it lives.
+const NAME_FORMATS := {
+	STORAGE_LOCAL: ContentLibrary.PRIVATE_NAME_FORMAT,
+	STORAGE_SERVER: SERVER_NAME_FORMAT,
+}
 const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
-const INCOMPLETE_GROUP_MESSAGE := "Jede Gruppe braucht für jedes Mitglied einen Eintrag."
-const MEMBER_MIX_MESSAGE := "Ein Set braucht mindestens ein Bild und einen Text pro Gruppe."
+const INCOMPLETE_GROUP_MESSAGE := "Einträge fehlen."
+const MEMBER_MIX_MESSAGE := "Mindestens ein Bild und ein Text."
 const ERROR_MESSAGES := {
-	"uploads_disabled": "Auf diesem Server ist kein Passwort eingerichtet - er nimmt keine Sets an.",
-	"invalid_token": "Falsches Server-Passwort.",
-	"set_id_reserved": "Ein mitgeliefertes Set heißt bereits so - bitte einen anderen Namen wählen.",
-	"file_not_found": "Dieses Set gibt es nicht mehr.",
-	"image_not_readable": "Diese Datei lässt sich nicht als Bild lesen.",
-	"image_too_large": "Dieses Bild ist auch verkleinert noch zu groß.",
-	"set_images_too_large": "Die Bilder dieses Sets sind zusammen zu groß - bitte weniger Bilder.",
+	"uploads_disabled": "Server nimmt keine Sets an.",
+	"invalid_token": "Falsches Passwort.",
+	"file_not_found": "Set fehlt.",
+	"image_not_readable": "Kein Bild.",
+	"image_too_large": "Bild zu groß.",
+	"set_images_too_large": "Bilder zu groß.",
 }
 
 var server_url: String = ""
@@ -120,18 +124,15 @@ func build_ui() -> void:
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_name_edit = LineEdit.new()
-	_name_edit.placeholder_text = "Name des Sets"
+	_name_edit.placeholder_text = "Name"
 	box.add_child(_name_edit)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
-	var members_label := Label.new()
-	members_label.text = "Jede Gruppe besteht aus"
-	members_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(members_label)
 	_members_box = VBoxContainer.new()
 	box.add_child(_members_box)
 	_add_member_button = Button.new()
-	_add_member_button.text = "Mitglied hinzufügen"
+	_add_member_button.text = "+"
+	_add_member_button.tooltip_text = "Mitglied hinzufügen"
 	_add_member_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
 	_add_member_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_add_member_button.pressed.connect(_add_member)
@@ -151,7 +152,8 @@ func build_ui() -> void:
 	scroll.add_child(_groups_box)
 
 	var add_group_button := Button.new()
-	add_group_button.text = "Gruppe hinzufügen"
+	add_group_button.text = "+"
+	add_group_button.tooltip_text = "Gruppe hinzufügen"
 	add_group_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
 	add_group_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_group_button.pressed.connect(func(): _add_group())
@@ -160,14 +162,14 @@ func build_ui() -> void:
 
 	_storage = SegmentedControl.new()
 	_storage.setup([
-		{"id": STORAGE_LOCAL, "label": "Nur lokal"},
-		{"id": STORAGE_SERVER, "label": "Auf dem Server"},
+		{"id": STORAGE_LOCAL, "label": "Lokal"},
+		{"id": STORAGE_SERVER, "label": "Server"},
 	])
 	_storage.selected.connect(_on_storage_selected)
 	box.add_child(_storage)
 
 	_password_edit = LineEdit.new()
-	_password_edit.placeholder_text = "Server-Passwort"
+	_password_edit.placeholder_text = "Passwort"
 	_password_edit.secret = true
 	_password_edit.visible = false
 	box.add_child(_password_edit)
@@ -237,9 +239,7 @@ func _reload_entries(select_id: String = "", select_storage: String = "") -> voi
 	if reply.get("type") != "content_sets":
 		return
 	for set_data in reply["sets"]:
-		# Sets shipped with the server are not for editing.
-		if set_data.get("editable", false):
-			_entries.append({"set": ContentSet.from_dict(set_data), "storage": STORAGE_SERVER, "complete": false})
+		_entries.append({"set": ContentSet.from_dict(set_data), "storage": STORAGE_SERVER, "complete": false})
 	_rebuild_picker(select_id, select_storage)
 
 func _rebuild_picker(select_id: String, select_storage: String) -> void:
@@ -250,8 +250,7 @@ func _rebuild_picker(select_id: String, select_storage: String) -> void:
 	_picker.add_item(NEW_SET_ITEM)
 	for i in range(_entries.size()):
 		var entry: Dictionary = _entries[i]
-		var format: String = SERVER_NAME_FORMAT if entry["storage"] == STORAGE_SERVER else ContentLibrary.PRIVATE_NAME_FORMAT
-		_picker.add_item(format % entry["set"].name)
+		_picker.add_item(NAME_FORMATS[entry["storage"]] % entry["set"].name)
 		if entry["set"].id == select_id and entry["storage"] == select_storage:
 			_picker.select(i + 1)
 			# Keeps the set as it is being edited, pictures and all, rather
@@ -269,7 +268,7 @@ func _on_picked(index: int) -> void:
 		return
 	var entry: Dictionary = _entries[index - 1]
 	if not entry["complete"]:
-		_status_label.text = "Lade Set vom Server..."
+		_status_label.text = "Lädt..."
 		var reply: Dictionary = await _server_request({"type": "get_content_set", "id": entry["set"].id})
 		if reply.get("type") != "content_set" or ContentLoader.validate(reply["set"]) != "":
 			_status_label.text = _reply_error(reply)
@@ -387,7 +386,7 @@ func _rebuild_members() -> void:
 		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 
 		var name_field := LineEdit.new()
-		name_field.placeholder_text = "Name (z. B. Flagge, Hauptstadt)"
+		name_field.placeholder_text = "Name"
 		name_field.text = column["name"]
 		name_field.max_length = MEMBER_NAME_MAX_LENGTH
 		name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -536,7 +535,7 @@ func _on_storage_selected(id) -> void:
 func _build_set() -> Dictionary:
 	var set_name: String = _name_edit.text.strip_edges()
 	if set_name == "":
-		return {"error": "Das Set braucht einen Namen."}
+		return {"error": "Name fehlt."}
 	var has_picture := false
 	var has_text := false
 	for column in _columns:
@@ -580,7 +579,7 @@ func _build_set() -> Dictionary:
 			images_size += str(group_images[image_id]["data"]).length()
 		groups.append(ContentGroup.new(group_id, group_name, members))
 	if groups.size() < MIN_GROUPS:
-		return {"error": "Ein Set braucht mindestens %d Gruppen." % MIN_GROUPS}
+		return {"error": "Mindestens %d Gruppen." % MIN_GROUPS}
 	if images_size > ContentLoader.MAX_SET_IMAGES_BASE64:
 		return {"error": _readable("set_images_too_large")}
 
@@ -612,6 +611,8 @@ func _is_id_taken(id: String) -> bool:
 # Saving and deleting
 # ---------------------------------------------------------------------------
 
+## A successful save leads straight back to where the editor was opened
+## from (closed); only a refusal keeps the form open, with the reason.
 func _save() -> void:
 	var built := _build_set()
 	if built.has("error"):
@@ -624,18 +625,14 @@ func _save() -> void:
 		if error != "":
 			_status_label.text = _readable(error)
 			return
-		_status_label.text = "Lokal gespeichert - nur auf diesem Gerät."
 	else:
-		_status_label.text = "Speichere auf dem Server..."
+		_status_label.text = "Lädt hoch..."
 		var reply: Dictionary = await _server_request({"type": "save_content_set", "token": _password_edit.text, "set": set.to_dict()})
 		if reply.get("type") != "content_set_saved":
 			_status_label.text = _reply_error(reply)
 			return
 		_save_password(_password_edit.text)
-		_status_label.text = "Auf dem Server gespeichert - für alle Lobbys auswählbar."
-
-	_current = {"set": set, "storage": _storage_id, "complete": true}
-	await _reload_entries(set.id, _storage_id)
+	closed.emit()
 
 func _delete() -> void:
 	if _current.is_empty():
@@ -653,12 +650,12 @@ func _delete() -> void:
 			return
 		_save_password(_password_edit.text)
 	_start_new_set()
-	_status_label.text = "\"%s\" gelöscht." % set.name
+	_status_label.text = "Gelöscht."
 	await _reload_entries()
 
 func _reply_error(reply: Dictionary) -> String:
 	if reply.is_empty():
-		return "Server nicht erreichbar (%s)." % server_url
+		return "Server nicht erreichbar."
 	return _readable(str(reply.get("reason", "unbekannter Fehler")))
 
 func _readable(reason: String) -> String:

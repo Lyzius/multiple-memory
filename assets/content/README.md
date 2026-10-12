@@ -75,8 +75,10 @@ fragt der Editor, wo das Set liegen soll:
 * **Auf dem Server** - öffentlich: jeder Host kann es wählen. Braucht das
   Server-Passwort (siehe Projekt-README "Sets auf dem Server").
 
-Die Sets in `assets/content/` selbst sind die fest mitgelieferten - sie
-lassen sich im Editor weder ändern noch löschen.
+`assets/content/` selbst enthält nur das Beispiel-Set. Es ist kein festes,
+eingebautes Set: beim ersten Start wird es einmalig zu den eigenen Sets
+des Geräts (bzw. des Servers) kopiert und ist dort ein Set wie jedes
+andere - änderbar und endgültig löschbar.
 
 ## Bilder
 

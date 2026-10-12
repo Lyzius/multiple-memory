@@ -41,7 +41,7 @@ func _initialize() -> void:
 		print("FAIL: 'Lokal' must switch to the setup panel")
 		ok = false
 	if content_set_option.item_count == 0:
-		print("FAIL: the bundled assets/content/beispiel.json set must appear in the setup screen")
+		print("FAIL: the example set must appear in the setup screen")
 		ok = false
 
 	start_button.pressed.emit()
@@ -132,7 +132,7 @@ func _initialize() -> void:
 				card_view.pressed.emit()
 				await create_timer(0.3).timeout
 
-	# The bundled set has one picture and one text per group.
+	# The example set has one picture and one text per group.
 	var pictures := 0
 	var texts := 0
 	for card in state.cards:
