@@ -7,14 +7,17 @@
 ##   "Auf dem Server"  uploaded to the game server. Public: every lobby's
 ##                     host can pick it. Needs the server's password.
 ##
-## Offered in the Windows app only (see is_available()) - whoever runs it
-## curates what is public; the web build just plays.
+## Reached from the start screen, in the Windows app only (see
+## is_available()) - whoever runs it curates what is public; the web build
+## just plays.
 ##
-## Edits the common shape of a set: every group is one picture (chosen
-## from a file on this computer, stored shrunk inside the set - see
-## ContentImages) plus one text. Sets with other roles still play fine,
-## they just can't be changed here - see assets/content/README.md for the
-## JSON format.
+## A set is a table. Its columns are the members every group consists of
+## (ContentRole): each has a name of its own choosing - "Flagge",
+## "Hauptstadt" - and is either a picture or a text. Its rows are the
+## groups. A plain pairs game has two members; add more and every group
+## needs that many cards found together. The rules ask for at least one
+## picture and one text member. Pictures are chosen from files on this computer and
+## stored shrunk inside the set (see ContentImages).
 class_name SetEditorView
 extends Control
 
@@ -23,18 +26,25 @@ signal closed
 const STORAGE_LOCAL := "local"
 const STORAGE_SERVER := "server"
 
-const BOX_WIDTH := 480
-const GROUPS_HEIGHT := 150
+const BOX_WIDTH := 640
 const PICKER_WIDTH := 280
-const PICTURE_BUTTON_SIZE := Vector2(64, 48)
-const PICTURE_BUTTON_TEXT := "Bild..."
+## Width of a picture column; its height only when a picture is chosen -
+## an empty cell is as low as a text field, so rows stay compact.
+const PICTURE_CELL_WIDTH := 88
+const PICTURE_HEIGHT := 64
+const PICTURE_CELL_TEXT := "Bild..."
+const REMOVE_BUTTON_WIDTH := 32
+const MEMBER_TYPE_WIDTH := 150
+const MEMBER_NAME_MAX_LENGTH := 30
+const MAX_COLUMNS := 6
 const MIN_GROUPS := 2
 const REQUEST_TIMEOUT_SECONDS := 5.0
-const ROLE_IMAGE := "image_1"
-const ROLE_TEXT := "text_de"
 
 const NEW_SET_ITEM := "Neues Set"
 const SERVER_NAME_FORMAT := "%s (Server)"
+const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
+const INCOMPLETE_GROUP_MESSAGE := "Jede Gruppe braucht für jedes Mitglied einen Eintrag."
+const MEMBER_MIX_MESSAGE := "Ein Set braucht mindestens ein Bild und einen Text pro Gruppe."
 const ERROR_MESSAGES := {
 	"uploads_disabled": "Auf diesem Server ist kein Passwort eingerichtet - er nimmt keine Sets an.",
 	"invalid_token": "Falsches Server-Passwort.",
@@ -42,7 +52,7 @@ const ERROR_MESSAGES := {
 	"file_not_found": "Dieses Set gibt es nicht mehr.",
 	"image_not_readable": "Diese Datei lässt sich nicht als Bild lesen.",
 	"image_too_large": "Dieses Bild ist auch verkleinert noch zu groß.",
-	"set_images_too_large": "Die Bilder dieses Sets sind zusammen zu groß - bitte weniger Gruppen.",
+	"set_images_too_large": "Die Bilder dieses Sets sind zusammen zu groß - bitte weniger Bilder.",
 }
 
 var server_url: String = ""
@@ -56,9 +66,16 @@ var settings_path: String = "user://settings.cfg"
 var _entries: Array = []
 ## The entry being edited, or {} for a new set.
 var _current: Dictionary = {}
+## The set's members, i.e. the table's columns, left to right:
+## {"id": String, "type": String, "name": String}. Column i is child i of
+## every group row, of _header_row and of _members_box.
+var _columns: Array = []
 
 var _picker: OptionButton
 var _name_edit: LineEdit
+var _members_box: VBoxContainer
+var _add_member_button: Button
+var _header_row: HBoxContainer
 var _groups_box: VBoxContainer
 var _storage: SegmentedControl
 var _storage_id: String = STORAGE_LOCAL
@@ -67,57 +84,79 @@ var _save_button: Button
 var _delete_button: Button
 var _status_label: Label
 var _file_dialog: FileDialog
-## The group row the open file dialog is choosing a picture for.
-var _picture_row: Control
+## The picture cell the open file dialog is choosing a file for.
+var _picture_cell: Button
 
 static func is_available() -> bool:
 	return OS.has_feature("windows")
 
 ## Called explicitly right after .new(), before this is added to the tree.
-## Sizes and spacing follow LobbyScreen, so this reads as one more page of
-## the same start screen.
+## Same building blocks and spacing as LobbyScreen, but the title sits at
+## the very top and the group list takes all the height that is left -
+## this page is for working on long lists, not for a few centered controls.
 func build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	# Anchored where LobbyScreen's box starts and growing downward only, so
-	# the title sits at the same height as on the start screen.
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(BOX_WIDTH, LobbyScreen.BOX_MIN_HEIGHT)
-	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	box.grow_vertical = Control.GROW_DIRECTION_END
-	box.offset_top = -LobbyScreen.BOX_MIN_HEIGHT / 2.0
+	box.anchor_left = 0.5
+	box.anchor_right = 0.5
+	box.anchor_bottom = 1.0
+	box.offset_left = -BOX_WIDTH / 2.0
+	box.offset_right = BOX_WIDTH / 2.0
+	box.offset_top = GameScreen.TOP_PADDING
+	box.offset_bottom = -GameScreen.BOTTOM_PADDING
 	add_child(box)
 
 	var title := BlinkingTitle.new()
 	title.setup(OnlineLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
 	box.add_child(title)
-	_add_spacer(box, LobbyScreen.SPACER_AFTER_TITLE)
+	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_picker = OptionButton.new()
 	_picker.custom_minimum_size = Vector2(PICKER_WIDTH, 0)
 	_picker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_picker.item_selected.connect(_on_picked)
 	box.add_child(_picker)
-	_add_spacer(box, LobbyScreen.SPACER_AFTER_OPTIONS)
+	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Name des Sets"
 	box.add_child(_name_edit)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
+	var members_label := Label.new()
+	members_label.text = "Jede Gruppe besteht aus"
+	members_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(members_label)
+	_members_box = VBoxContainer.new()
+	box.add_child(_members_box)
+	_add_member_button = Button.new()
+	_add_member_button.text = "Mitglied hinzufügen"
+	_add_member_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
+	_add_member_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_add_member_button.pressed.connect(_add_member)
+	box.add_child(_add_member_button)
+	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
+
+	_header_row = HBoxContainer.new()
+	_header_row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
+	box.add_child(_header_row)
+
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, GROUPS_HEIGHT)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	_groups_box = VBoxContainer.new()
 	_groups_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_groups_box)
 
-	var add_group_button := _make_button("Gruppe hinzufügen")
+	var add_group_button := Button.new()
+	add_group_button.text = "Gruppe hinzufügen"
+	add_group_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
+	add_group_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_group_button.pressed.connect(func(): _add_group())
 	box.add_child(add_group_button)
-	_add_spacer(box, LobbyScreen.SPACER_AFTER_OPTIONS)
+	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_storage = SegmentedControl.new()
 	_storage.setup([
@@ -132,7 +171,7 @@ func build_ui() -> void:
 	_password_edit.secret = true
 	_password_edit.visible = false
 	box.add_child(_password_edit)
-	_add_spacer(box, LobbyScreen.SPACER_AFTER_OPTIONS)
+	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	var button_row := HBoxContainer.new()
 	button_row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_CODE_AND_JOIN_BUTTON)
@@ -153,7 +192,6 @@ func build_ui() -> void:
 	back_button.pressed.connect(func(): closed.emit())
 	button_row.add_child(back_button)
 
-	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -169,8 +207,8 @@ func build_ui() -> void:
 		patterns.append("*.%s" % extension)
 	_file_dialog.add_filter(", ".join(patterns), "Bilder")
 	_file_dialog.file_selected.connect(func(path: String):
-		if is_instance_valid(_picture_row):
-			_set_row_picture_from_file(_picture_row, path)
+		if is_instance_valid(_picture_cell):
+			_set_cell_picture_from_file(_picture_cell, path)
 	)
 	add_child(_file_dialog)
 
@@ -216,7 +254,12 @@ func _rebuild_picker(select_id: String, select_storage: String) -> void:
 		_picker.add_item(format % entry["set"].name)
 		if entry["set"].id == select_id and entry["storage"] == select_storage:
 			_picker.select(i + 1)
-			_current = entry
+			# Keeps the set as it is being edited, pictures and all, rather
+			# than the listing's copy of it.
+			if not _current.is_empty() and _current.get("complete", false):
+				_entries[i] = _current
+			else:
+				_current = entry
 	_delete_button.disabled = _current.is_empty()
 
 func _on_picked(index: int) -> void:
@@ -236,15 +279,18 @@ func _on_picked(index: int) -> void:
 		_status_label.text = ""
 	_load_entry(entry)
 
+## The plain pairs game: one picture and one text per group.
 func _start_new_set() -> void:
 	_current = {}
 	if _picker.item_count > 0:
 		_picker.select(0)
 	_name_edit.text = ""
-	_clear_groups()
+	_set_columns([
+		{"id": "image_1", "type": ContentRole.TYPE_IMAGE, "name": ""},
+		{"id": "text_1", "type": ContentRole.TYPE_TEXT, "name": ""},
+	])
 	for i in range(MIN_GROUPS):
 		_add_group()
-	_save_button.disabled = false
 	_delete_button.disabled = true
 
 func _load_entry(entry: Dictionary) -> void:
@@ -252,84 +298,235 @@ func _load_entry(entry: Dictionary) -> void:
 	var set: ContentSet = entry["set"]
 	_name_edit.text = set.name
 	_storage.select(entry["storage"])
-	_clear_groups()
 	_delete_button.disabled = false
 
-	var image_role := _single_role(set, ContentRole.TYPE_IMAGE)
-	var text_role := _single_role(set, ContentRole.TYPE_TEXT)
-	_save_button.disabled = image_role == "" or text_role == ""
-	if _save_button.disabled:
-		_status_label.text = "Dieses Set hat ein anderes Format und kann hier nicht bearbeitet werden."
-		return
-	for group in set.groups:
-		_add_group(set.images.get(group.members.get(image_role, ""), {}), str(group.members.get(text_role, "")))
-
-## The id of the set's only role of this type, or "" if it has none or
-## several - the two-column form can't represent those.
-func _single_role(set: ContentSet, content_type: String) -> String:
-	var found := ""
+	var columns: Array = []
 	for role in set.roles:
-		if role.content_type == content_type:
-			if found != "":
-				return ""
-			found = role.id
-	return found
+		columns.append({"id": role.id, "type": role.content_type, "name": role.label})
+	_set_columns(columns)
+	for group in set.groups:
+		var values: Array = []
+		for role in set.roles:
+			var member: String = str(group.members.get(role.id, ""))
+			values.append(set.images.get(member, {}) if role.content_type == ContentRole.TYPE_IMAGE else member)
+		_add_group(values)
 
 # ---------------------------------------------------------------------------
-# The form
+# Members (the table's columns)
 # ---------------------------------------------------------------------------
 
-func _clear_groups() -> void:
+## Replaces the whole table: these members, no groups yet.
+func _set_columns(columns: Array) -> void:
 	for row in _groups_box.get_children():
 		_groups_box.remove_child(row)
 		row.queue_free()
+	_columns = columns
+	_rebuild_members()
 
-## A row is [picture button] [text field] [remove button]; the chosen
-## picture ({"format", "data"}, see ContentImages) sits in the row's
-## "picture" meta, {} while none is chosen.
-func _add_group(picture: Dictionary = {}, text_value: String = "") -> void:
+func _add_member() -> void:
+	if _columns.size() >= MAX_COLUMNS:
+		return
+	var column := {"id": _free_column_id(ContentRole.TYPE_TEXT), "type": ContentRole.TYPE_TEXT, "name": ""}
+	_columns.append(column)
+	for row in _groups_box.get_children():
+		var cell := _make_cell(column)
+		row.add_child(cell)
+		row.move_child(cell, _columns.size() - 1)  # in front of the remove button
+	_rebuild_members()
+
+func _remove_member(column: Dictionary) -> void:
+	var index: int = _columns.find(column)
+	if index == -1 or _columns.size() <= Rules.MIN_GROUP_SIZE:
+		return
+	_columns.remove_at(index)
+	for row in _groups_box.get_children():
+		var cell: Control = row.get_child(index)
+		row.remove_child(cell)
+		cell.queue_free()
+	_rebuild_members()
+
+## Picture <-> text. What the groups had entered for this member can't be
+## carried over, so their cells start empty again.
+func _set_member_type(column: Dictionary, content_type: String) -> void:
+	var index: int = _columns.find(column)
+	if index == -1 or column["type"] == content_type:
+		return
+	column["type"] = content_type
+	column["id"] = _free_column_id(content_type)
+	for row in _groups_box.get_children():
+		var old_cell: Control = row.get_child(index)
+		row.remove_child(old_cell)
+		old_cell.queue_free()
+		var cell := _make_cell(column)
+		row.add_child(cell)
+		row.move_child(cell, index)
+	_rebuild_header()
+
+func _free_column_id(content_type: String) -> String:
+	var prefix: String = "image" if content_type == ContentRole.TYPE_IMAGE else "text"
+	var number := 1
+	while true:
+		var candidate := "%s_%d" % [prefix, number]
+		var taken := false
+		for column in _columns:
+			if column["id"] == candidate:
+				taken = true
+		if not taken:
+			return candidate
+		number += 1
+	return ""
+
+## One line per member: what it is called, whether it is a picture or a
+## text, and a button to drop it.
+func _rebuild_members() -> void:
+	for child in _members_box.get_children():
+		_members_box.remove_child(child)
+		child.queue_free()
+	for column in _columns:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
+
+		var name_field := LineEdit.new()
+		name_field.placeholder_text = "Name (z. B. Flagge, Hauptstadt)"
+		name_field.text = column["name"]
+		name_field.max_length = MEMBER_NAME_MAX_LENGTH
+		name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_field.text_changed.connect(func(new_text: String):
+			column["name"] = new_text
+			_rebuild_header()
+		)
+		row.add_child(name_field)
+
+		var type_switch := SegmentedControl.new()
+		type_switch.custom_minimum_size = Vector2(MEMBER_TYPE_WIDTH, 0)
+		# Text first: setup() starts on its first option without announcing
+		# it, and a picture member is then one explicit select() away.
+		type_switch.setup([
+			{"id": ContentRole.TYPE_TEXT, "label": COLUMN_NAMES[ContentRole.TYPE_TEXT]},
+			{"id": ContentRole.TYPE_IMAGE, "label": COLUMN_NAMES[ContentRole.TYPE_IMAGE]},
+		])
+		type_switch.select(column["type"])
+		type_switch.selected.connect(func(content_type): _set_member_type(column, content_type))
+		row.add_child(type_switch)
+
+		var remove_button := Button.new()
+		remove_button.text = "✕"
+		remove_button.tooltip_text = "Mitglied entfernen"
+		remove_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
+		remove_button.disabled = _columns.size() <= Rules.MIN_GROUP_SIZE
+		remove_button.pressed.connect(func(): _remove_member(column))
+		row.add_child(remove_button)
+		_members_box.add_child(row)
+
+	_add_member_button.disabled = _columns.size() >= MAX_COLUMNS
+	_rebuild_header()
+
+## The member names once more, as headings right above the groups' cells.
+func _rebuild_header() -> void:
+	for child in _header_row.get_children():
+		_header_row.remove_child(child)
+		child.queue_free()
+	for i in range(_columns.size()):
+		var label := Label.new()
+		label.text = _column_label(i)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.clip_text = true
+		label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
+		_size_like_cell(label, _columns[i])
+		_header_row.add_child(label)
+	var corner := Control.new()
+	corner.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
+	_header_row.add_child(corner)
+
+## The name given to the member; while it has none, what it is ("Bild",
+## "Text", and from the second of a kind on "Bild 2", "Text 2", ...).
+func _column_label(index: int) -> String:
+	var given: String = str(_columns[index]["name"]).strip_edges()
+	if given != "":
+		return given
+	var number := 0
+	for i in range(index + 1):
+		if _columns[i]["type"] == _columns[index]["type"]:
+			number += 1
+	var kind: String = COLUMN_NAMES[_columns[index]["type"]]
+	return kind if number == 1 else "%s %d" % [kind, number]
+
+# ---------------------------------------------------------------------------
+# Groups
+# ---------------------------------------------------------------------------
+
+## A row is one cell per column, then a remove button. values: what each
+## cell starts with - a picture ({"format", "data"}) or a text, in column
+## order; missing entries start empty.
+func _add_group(values: Array = []) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
-	var picture_button := Button.new()
-	picture_button.custom_minimum_size = PICTURE_BUTTON_SIZE
-	picture_button.tooltip_text = "Bilddatei wählen"
-	picture_button.expand_icon = true
-	picture_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	picture_button.pressed.connect(func():
-		_picture_row = row
-		_file_dialog.popup_centered()
-	)
-	var text_field := LineEdit.new()
-	text_field.placeholder_text = "Text"
-	text_field.text = text_value
-	text_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in range(_columns.size()):
+		var cell := _make_cell(_columns[i])
+		row.add_child(cell)
+		if i < values.size():
+			if _columns[i]["type"] == ContentRole.TYPE_IMAGE:
+				_set_cell_picture(cell as Button, values[i])
+			else:
+				(cell as LineEdit).text = values[i]
 	var remove_button := Button.new()
 	remove_button.text = "✕"
 	remove_button.tooltip_text = "Gruppe entfernen"
+	remove_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
+	remove_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	remove_button.pressed.connect(func():
 		_groups_box.remove_child(row)
 		row.queue_free()
 	)
-	row.add_child(picture_button)
-	row.add_child(text_field)
 	row.add_child(remove_button)
 	_groups_box.add_child(row)
-	_set_row_picture(row, picture)
 
-func _set_row_picture_from_file(row: Control, path: String) -> void:
+## A picture cell is a button (its picture, {} while none is chosen, sits
+## in its "picture" meta), a text cell a LineEdit. Both keep their own
+## height and sit vertically centered: a chosen picture makes its cell -
+## and with it the row - taller, without stretching what is next to it.
+func _make_cell(column: Dictionary) -> Control:
+	var cell: Control
+	if column["type"] == ContentRole.TYPE_IMAGE:
+		var button := Button.new()
+		button.tooltip_text = "Bilddatei wählen"
+		button.expand_icon = true
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.pressed.connect(func():
+			_picture_cell = button
+			_file_dialog.popup_centered()
+		)
+		cell = button
+		_set_cell_picture(button, {})
+	else:
+		var field := LineEdit.new()
+		field.placeholder_text = "Text"
+		cell = field
+	_size_like_cell(cell, column)
+	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return cell
+
+## Picture columns are fixed-width, text columns share what is left.
+func _size_like_cell(control: Control, column: Dictionary) -> void:
+	if column["type"] == ContentRole.TYPE_IMAGE:
+		control.custom_minimum_size.x = PICTURE_CELL_WIDTH
+	else:
+		control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+func _set_cell_picture_from_file(cell: Button, path: String) -> void:
 	var result := ContentImages.from_file(path)
 	if result.has("error"):
 		_status_label.text = _readable(result["error"])
 		return
 	_status_label.text = ""
-	_set_row_picture(row, result["image"])
+	_set_cell_picture(cell, result["image"])
 
-func _set_row_picture(row: Control, picture: Dictionary) -> void:
-	row.set_meta("picture", picture)
-	var button: Button = row.get_child(0)
+func _set_cell_picture(cell: Button, picture: Dictionary) -> void:
+	cell.set_meta("picture", picture)
 	var texture: Texture2D = null if picture.is_empty() else ContentImages.to_texture(picture)
-	button.icon = texture
-	button.text = "" if texture != null else PICTURE_BUTTON_TEXT
+	cell.icon = texture
+	cell.text = "" if texture != null else PICTURE_CELL_TEXT
+	cell.custom_minimum_size.y = PICTURE_HEIGHT if texture != null else 0
 
 func _on_storage_selected(id) -> void:
 	_storage_id = id
@@ -340,30 +537,56 @@ func _build_set() -> Dictionary:
 	var set_name: String = _name_edit.text.strip_edges()
 	if set_name == "":
 		return {"error": "Das Set braucht einen Namen."}
+	var has_picture := false
+	var has_text := false
+	for column in _columns:
+		has_picture = has_picture or column["type"] == ContentRole.TYPE_IMAGE
+		has_text = has_text or column["type"] == ContentRole.TYPE_TEXT
+	if not (has_picture and has_text):
+		return {"error": MEMBER_MIX_MESSAGE}
 
 	var groups: Array[ContentGroup] = []
 	var images: Dictionary = {}
 	var images_size := 0
 	for row in _groups_box.get_children():
-		var picture: Dictionary = row.get_meta("picture")
-		var text_value: String = (row.get_child(1) as LineEdit).text.strip_edges()
-		if picture.is_empty() and text_value == "":
-			continue  # an untouched row is simply not part of the set
-		if picture.is_empty() or text_value == "":
-			return {"error": "Jede Gruppe braucht ein Bild und einen Text."}
 		var group_id := "g%d" % (groups.size() + 1)
-		images[group_id] = picture
-		images_size += str(picture["data"]).length()
-		groups.append(ContentGroup.new(group_id, text_value, {ROLE_IMAGE: group_id, ROLE_TEXT: text_value}))
+		var members: Dictionary = {}
+		var group_images: Dictionary = {}
+		var group_name := ""
+		var filled := 0
+		for i in range(_columns.size()):
+			var column: Dictionary = _columns[i]
+			if column["type"] == ContentRole.TYPE_IMAGE:
+				var picture: Dictionary = row.get_child(i).get_meta("picture")
+				if picture.is_empty():
+					continue
+				var image_id := "%s_%s" % [group_id, column["id"]]
+				group_images[image_id] = picture
+				members[column["id"]] = image_id
+			else:
+				var text_value: String = (row.get_child(i) as LineEdit).text.strip_edges()
+				if text_value == "":
+					continue
+				members[column["id"]] = text_value
+				if group_name == "":
+					group_name = text_value
+			filled += 1
+		if filled == 0:
+			continue  # an untouched row is simply not part of the set
+		if filled < _columns.size():
+			return {"error": INCOMPLETE_GROUP_MESSAGE}
+		for image_id in group_images:
+			images[image_id] = group_images[image_id]
+			images_size += str(group_images[image_id]["data"]).length()
+		groups.append(ContentGroup.new(group_id, group_name, members))
 	if groups.size() < MIN_GROUPS:
 		return {"error": "Ein Set braucht mindestens %d Gruppen." % MIN_GROUPS}
 	if images_size > ContentLoader.MAX_SET_IMAGES_BASE64:
 		return {"error": _readable("set_images_too_large")}
 
-	var roles: Array[ContentRole] = [
-		ContentRole.new(ROLE_IMAGE, ContentRole.TYPE_IMAGE, "Bild"),
-		ContentRole.new(ROLE_TEXT, ContentRole.TYPE_TEXT, "Text"),
-	]
+	var roles: Array[ContentRole] = []
+	for i in range(_columns.size()):
+		roles.append(ContentRole.new(_columns[i]["id"], _columns[i]["type"], _column_label(i)))
 	return {"set": ContentSet.new(_id_for(set_name), set_name, roles, groups, images)}
 
 ## An edited set keeps its id (and so replaces itself) as long as it stays
@@ -476,13 +699,6 @@ func _save_password(password: String) -> void:
 	config.load(settings_path)
 	config.set_value("server", "password", password)
 	config.save(settings_path)
-
-func _make_button(text: String) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
-	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	return button
 
 func _add_spacer(parent: Control, height: int) -> void:
 	var spacer := Control.new()

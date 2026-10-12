@@ -27,7 +27,6 @@ const BOARD_SIDE_MARGIN := 16
 @onready var _content_set_option: OptionButton = $SetupPanel/ContentSetOption
 @onready var _setup_error_label: Label = $SetupPanel/ErrorLabel
 @onready var _start_button: Button = $SetupPanel/StartButton
-@onready var _edit_sets_button: Button = $SetupPanel/EditSetsButton
 @onready var _setup_back_button: Button = $SetupPanel/BackToLobbyButton
 
 ## Whichever controller the current/last game runs on - _local_controller
@@ -60,8 +59,6 @@ func _ready() -> void:
 	_controller = _local_controller
 	_start_button.pressed.connect(_on_start_pressed)
 	_setup_back_button.pressed.connect(_show_lobby)
-	_edit_sets_button.pressed.connect(_show_set_editor)
-	_edit_sets_button.visible = SetEditorView.is_available()
 
 	_game_screen = GameScreen.new()
 	_game_screen.advance_pressed.connect(_on_play_again_pressed)
@@ -78,11 +75,12 @@ func _ready() -> void:
 	_lobby.game_started.connect(_on_online_game_started)
 	_lobby.back_in_lobby.connect(_show_lobby)
 	_lobby.local_requested.connect(_show_setup)
+	_lobby.edit_sets_requested.connect(_show_set_editor)
 	add_child(_lobby)
 
 	_set_editor = SetEditorView.new()
 	_set_editor.build_ui()
-	_set_editor.closed.connect(_show_setup)
+	_set_editor.closed.connect(_show_lobby)
 	add_child(_set_editor)
 
 	_build_setup_header()

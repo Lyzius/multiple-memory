@@ -16,9 +16,11 @@ signal game_started(controller: NetworkGameController, player_colors: Dictionary
 ## A running Partie is over for everyone (host chose "Zurück zur Lobby", a
 ## player left, or the connection dropped) - show this view again.
 signal back_in_lobby
-## "Lokal spielen" next to "Lobby erstellen": play hotseat on this device
-## instead.
+## "Lokal" next to "Lobby erstellen": play hotseat on this device instead.
 signal local_requested
+## "Sets bearbeiten" below everything else on the start screen - only
+## offered where the set editor exists (see SetEditorView.is_available()).
+signal edit_sets_requested
 
 const TITLE_TEXT := "Holiday Memory"
 ## wss:// through the nginx reverse proxy in front of the hosted server
@@ -36,7 +38,8 @@ const COPY_ICON := preload("res://client/ui/icons/copy-icon.svg")
 const CONNECT_TIMEOUT_SECONDS := 5.0
 
 const MODE_LOCAL := "local"
-const LOCAL_BUTTON := "Lokal spielen"
+const LOCAL_BUTTON := "Lokal"
+const EDIT_SETS_BUTTON := "Sets bearbeiten"
 const CONTENT_SET_LABEL := "Content-Set"
 const SET_OPTION_WIDTH := 280
 const SERVER_UNREACHABLE_FORMAT := "Server nicht erreichbar (%s)."
@@ -50,6 +53,8 @@ const ERROR_MESSAGES := {
 
 var controller: NetworkGameController
 var screen: LobbyScreen
+## null where the set editor is not available.
+var edit_sets_button: Button
 
 var server_url: String = DEFAULT_SERVER_URL
 var _my_player_id: int = -1
@@ -91,6 +96,13 @@ func build_ui() -> void:
 	screen.alternative_requested.connect(func(_id): local_requested.emit())
 	screen.start_requested.connect(func(): controller.start_game())
 	screen.leave_requested.connect(leave)
+	if SetEditorView.is_available():
+		edit_sets_button = Button.new()
+		edit_sets_button.text = EDIT_SETS_BUTTON
+		edit_sets_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
+		edit_sets_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		edit_sets_button.pressed.connect(func(): edit_sets_requested.emit())
+		screen.add_connect_extra(edit_sets_button)
 	add_child(screen)
 
 ## Closes the connection and goes back to the connect stage - "Lobby

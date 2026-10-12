@@ -30,15 +30,15 @@ func _initialize() -> void:
 		print("FAIL: the start screen's color picker must start on Gelb")
 		ok = false
 
-	# "Lokal spielen" next to "Lobby erstellen" leads to the hotseat setup.
+	# "Lokal" next to "Lobby erstellen" leads to the hotseat setup.
 	var local_button: Button = main._lobby.screen._alternative_buttons[OnlineLobbyView.MODE_LOCAL]
 	if not local_button.visible:
-		print("FAIL: 'Lokal spielen' must be offered next to 'Lobby erstellen'")
+		print("FAIL: 'Lokal' must be offered next to 'Lobby erstellen'")
 		ok = false
 	local_button.pressed.emit()
 
 	if main._lobby.visible or not setup_panel.visible or game_screen.visible:
-		print("FAIL: 'Lokal spielen' must switch to the setup panel")
+		print("FAIL: 'Lokal' must switch to the setup panel")
 		ok = false
 	if content_set_option.item_count == 0:
 		print("FAIL: the bundled assets/content/beispiel.json set must appear in the setup screen")

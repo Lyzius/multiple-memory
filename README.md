@@ -27,7 +27,7 @@ Warteraum und Spielbildschirm im gemeinsamen Design aus `addons/shared`.
 Die Windows-App kann zusätzlich Content-Sets anlegen, privat oder für alle
 auf dem Server - mit echten Bildern, die im Set mitreisen. Der Web-Build
 läuft unter `https://holiday-memory.duckdns.org/`. Was noch fehlt: der
-Windows-Export und Reconnect nach Verbindungsabbruch.
+Reconnect nach Verbindungsabbruch.
 
 ## Abhängigkeiten (Git-Submodule)
 
@@ -98,9 +98,10 @@ bietet:
   eine Lobby erstellen oder per Lobby-Code beitreten. Der Host wählt im
   Warteraum das Content-Set und startet, sobald mindestens zwei Spieler da
   sind.
-* **Lokal spielen** (neben "Lobby erstellen") - Hotseat auf einem Gerät,
-  ohne Server/Netzwerk. Von dort geht es in der Windows-App auch zu "Sets
-  bearbeiten".
+* **Lokal** (neben "Lobby erstellen") - Hotseat auf einem Gerät, ohne
+  Server/Netzwerk.
+* **Sets bearbeiten** (abgesetzt darunter, nur in der Windows-App) - der
+  Set-Editor.
 
 Der Client verbindet sich mit dem gehosteten Server
 (`wss://holiday-memory.duckdns.org/ws`). Gegen einen Server auf dem eigenen
@@ -178,7 +179,12 @@ des Servers.
 
 ## Windows-Build
 
-Noch nicht eingerichtet (kein Export-Preset).
+```bash
+godot --headless --path . --export-release "Windows Desktop" "build/windows/Holiday Memory.exe"
+```
+
+Eine einzelne `.exe` ohne weitere Dateien. Nur sie hat den Set-Editor
+("Sets bearbeiten" auf dem Startscreen).
 
 ## Architektur
 

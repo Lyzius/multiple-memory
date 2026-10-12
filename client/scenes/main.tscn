@@ -55,12 +55,6 @@ custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
 size_flags_horizontal = 4
 
-[node name="EditSetsButton" type="Button" parent="SetupPanel"]
-custom_minimum_size = Vector2(280, 0)
-layout_mode = 2
-size_flags_horizontal = 4
-text = "Sets bearbeiten"
-
 [node name="SpacerAfterContentSet" type="Control" parent="SetupPanel"]
 custom_minimum_size = Vector2(0, 16)
 layout_mode = 2

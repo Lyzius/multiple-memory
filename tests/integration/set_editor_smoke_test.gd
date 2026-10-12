@@ -74,7 +74,7 @@ func _fill_form(editor: SetEditorView) -> void:
 		var picture := Image.create_empty(400, 300, false, Image.FORMAT_RGB8)
 		picture.fill(Color(0.3 + 0.4 * i, 0.5, 0.7))
 		picture.save_png(PICTURE_PATH)
-		editor._set_row_picture_from_file(rows[i], PICTURE_PATH)
+		editor._set_cell_picture_from_file(rows[i].get_child(0), PICTURE_PATH)
 		(rows[i].get_child(1) as LineEdit).text = texts[i]
 
 func _run() -> bool:
@@ -90,12 +90,11 @@ func _run() -> bool:
 	var editor: SetEditorView = main._set_editor
 	editor.settings_path = SETTINGS_PATH
 
-	main._show_setup()
-	var edit_button: Button = main.get_node("SetupPanel/EditSetsButton")
-	if not edit_button.visible:
-		return _fail("the Windows app must offer 'Sets bearbeiten' on the local setup screen")
+	var edit_button: Button = main._lobby.edit_sets_button
+	if edit_button == null or not edit_button.is_visible_in_tree():
+		return _fail("the Windows app must offer 'Sets bearbeiten' on the start screen")
 	edit_button.pressed.emit()
-	if not editor.visible or main.get_node("SetupPanel").visible:
+	if not editor.visible or main._lobby.visible:
 		return _fail("'Sets bearbeiten' must switch to the set editor")
 	if editor._groups_box.get_child_count() != SetEditorView.MIN_GROUPS:
 		return _fail("a new set must start with the minimum number of empty group rows")
@@ -118,25 +117,98 @@ func _run() -> bool:
 		return _fail("each group's picture must be stored in the set and shown in its row")
 
 	# A group without a picture is refused - there is no text stand-in.
-	var kept_picture: Dictionary = editor._groups_box.get_child(0).get_meta("picture")
-	editor._set_row_picture(editor._groups_box.get_child(0), {})
+	var first_row: Control = editor._groups_box.get_child(0)
+	var kept_picture: Dictionary = first_row.get_child(0).get_meta("picture")
+	editor._set_cell_picture(first_row.get_child(0), {})
 	editor._save_button.pressed.emit()
-	if editor._status_label.text != "Jede Gruppe braucht ein Bild und einen Text.":
+	if editor._status_label.text != SetEditorView.INCOMPLETE_GROUP_MESSAGE:
 		return _fail("a group without a picture must be refused, got '%s'" % editor._status_label.text)
-	editor._set_row_picture(editor._groups_box.get_child(0), kept_picture)
+
+	# --- Row layout: compact while empty, a chosen picture makes the row
+	# taller without stretching what stands next to it ---
+	await process_frame
+	await process_frame
+	var text_field: LineEdit = first_row.get_child(1)
+	var compact_height: float = first_row.size.y
+	if absf(compact_height - text_field.size.y) > 1.0:
+		return _fail("a row without a picture must be no taller than its text field (%.0f vs %.0f)" % [compact_height, text_field.size.y])
+	editor._set_cell_picture(first_row.get_child(0), kept_picture)
+	await process_frame
+	await process_frame
+	if first_row.size.y < SetEditorView.PICTURE_HEIGHT or absf(text_field.size.y - compact_height) > 1.0:
+		return _fail("a chosen picture must make the row taller (%.0f) but leave the text field as it was (%.0f, before %.0f)" % [first_row.size.y, text_field.size.y, compact_height])
+	if absf(text_field.position.y + text_field.size.y / 2.0 - first_row.size.y / 2.0) > 1.0:
+		return _fail("the text field must sit vertically centered in the taller row")
+	if editor._header_row.get_global_rect().position.y > 400.0 or editor._groups_box.get_parent().size.y < 250.0:
+		return _fail("title and controls must sit at the top so the group list gets most of the height")
+
+	# --- Members: named per set, each a picture or a text, any number ---
+	var members: VBoxContainer = editor._members_box
+	if members.get_child_count() != 2 or not (members.get_child(0).get_child(2) as Button).disabled:
+		return _fail("a new set must start with two members, neither of them removable")
+	editor._add_member_button.pressed.emit()
+	if members.get_child_count() != 3 or (members.get_child(0).get_child(2) as Button).disabled:
+		return _fail("adding a member must add its line and make members removable")
+	for row in editor._groups_box.get_children():
+		if row.get_child_count() != 4 or not row.get_child(2) is LineEdit:
+			return _fail("a new member must give every group a text cell for it")
+	var new_member: Control = members.get_child(2)
+	(new_member.get_child(0) as LineEdit).text = "Flagge"
+	(new_member.get_child(0) as LineEdit).text_changed.emit("Flagge")
+	if (editor._header_row.get_child(2) as Label).text != "Flagge":
+		return _fail("a member's name must show as the heading above its cells")
+	(new_member.get_child(1) as SegmentedControl).select(ContentRole.TYPE_IMAGE)
+	for row in editor._groups_box.get_children():
+		if not row.get_child(2) is Button:
+			return _fail("switching a member to 'Bild' must turn its cells into picture cells")
+		editor._set_cell_picture_from_file(row.get_child(2), PICTURE_PATH)
+	editor._save_button.pressed.emit()
+	loaded = ContentLoader.load_from_file(local_path)
+	if not loaded.has("set") or loaded["set"].roles.size() != 3 or loaded["set"].images.size() != 4:
+		return _fail("a set with three members must save three roles and one picture per picture cell (%s)" % loaded.get("error", editor._status_label.text))
+	var triple_set: ContentSet = loaded["set"]
+	if triple_set.roles[2].label != "Flagge" or triple_set.roles[2].content_type != ContentRole.TYPE_IMAGE:
+		return _fail("the member's name and kind must be saved with the set")
+	var role_ids: Array = []
+	for role in triple_set.roles:
+		role_ids.append(role.id)
+	var started: Dictionary = Rules.start_game(triple_set, role_ids, {"mode": "all"}, [1, 2], {1: "A", 2: "B"}, 1)
+	if not started.has("state") or started["state"].group_size != 3 or started["state"].cards.size() != 6:
+		return _fail("the three-column set must be playable as groups of three (%s)" % started.get("error", ""))
+	# Reopening it brings all three columns back, and one can be removed again.
+	_pick(editor, ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME)
+	if editor._columns.size() != 3 or (editor._groups_box.get_child(0).get_child(2) as Button).icon == null:
+		return _fail("reopening the set must restore its third member with its pictures")
+	if (editor._members_box.get_child(2).get_child(0) as LineEdit).text != "Flagge":
+		return _fail("reopening the set must restore the member's name")
+
+	# A set without any picture member is refused.
+	(editor._members_box.get_child(0).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
+	(editor._members_box.get_child(2).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
+	editor._save_button.pressed.emit()
+	if editor._status_label.text != SetEditorView.MEMBER_MIX_MESSAGE:
+		return _fail("a set with only text members must be refused, got '%s'" % editor._status_label.text)
+
+	(editor._members_box.get_child(2).get_child(2) as Button).pressed.emit()
+	if editor._columns.size() != 2 or editor._groups_box.get_child(0).get_child_count() != 3:
+		return _fail("removing a member must remove its cell from every group")
 	if _server_has_set():
 		return _fail("a set saved 'Nur lokal' must not reach the server")
 
 	# It is now playable locally, marked as private.
 	var local_item := ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME
 	editor.closed.emit()
+	if not main._lobby.visible or editor.visible:
+		return _fail("leaving the editor must lead back to the start screen")
+	main._lobby.screen._alternative_buttons[OnlineLobbyView.MODE_LOCAL].pressed.emit()
 	var content_set_option: OptionButton = main.get_node("SetupPanel/ContentSetOption")
 	var listed := false
 	for i in range(content_set_option.item_count):
 		if content_set_option.get_item_text(i) == local_item:
 			listed = true
 	if not main.get_node("SetupPanel").visible or not listed:
-		return _fail("after leaving the editor the private set must be selectable in the local setup")
+		return _fail("a private set must be selectable in the local setup")
+	main._show_lobby()
 
 	# --- "Auf dem Server": needs the right password ---
 	edit_button.pressed.emit()

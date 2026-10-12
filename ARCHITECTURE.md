@@ -282,8 +282,9 @@ main.gd ──▶ GameScreen (addons/shared)                 Spielerleiste, Spie
 `LobbyScreen` (das Color-Party-Design); `client/ui/online_lobby_view.gd`
 verbindet ihn nur mit dem `NetworkGameController` und steuert das einzig
 Spielspezifische bei: die Content-Set-Auswahl des Hosts im Warteraum (Gäste
-sehen sie nur). "Lokal spielen" neben "Lobby erstellen" führt zum
-Hotseat-Setup, das dieselben Maße, Abstände und Bausteine verwendet wie der
+sehen sie nur). Auch die beiden weiteren Buttons des Startscreens sind
+Leerstellen von `LobbyScreen`, die diese Datei nur füllt: "Lokal" neben
+"Lobby erstellen" (`create_alternatives`) führt zum Hotseat-Setup, das dieselben Maße, Abstände und Bausteine verwendet wie der
 Warteraum.
 
 **Spielbildschirm.** Der Rahmen ist `GameScreen`: oben die `PlayerBar` im
@@ -322,7 +323,10 @@ user://server_content/    "Auf dem Server"  auf dem Server, öffentlich für jed
 ```
 
 `client/ui/set_editor_view.gd` (nur in der Windows-App erreichbar, über
-"Sets bearbeiten" im lokalen Setup) legt Sets an und fragt pro Set, wohin.
+"Sets bearbeiten" unten auf dem Startscreen - `add_connect_extra()`) legt Sets an und fragt pro Set, wohin.
+Ein Set ist dort eine Tabelle - Spalten sind die Rollen (`ContentRole`,
+Bild oder Text, frei erweiterbar), Zeilen die Gruppen; mit drei Spalten
+besteht jede Gruppe aus drei Kärtchen.
 Dateiformat und Lesen/Schreiben sind in allen Fällen `ContentLoader` -
 keine zweite Content-Pipeline.
 

@@ -62,10 +62,12 @@ am Ende genutzt wird.
 
 ## Alternative: Editor im Spiel
 
-Die Windows-App hat einen Set-Editor: Startscreen → "Lokal spielen" → "Sets
-bearbeiten". Er deckt den häufigen Fall ab (pro Gruppe genau ein Bild und
-ein Text - das Bild wählt man als Datei vom eigenen Rechner) und fragt bei
-jedem Set, wo es liegen soll:
+Die Windows-App hat einen Set-Editor: "Sets bearbeiten" unten auf dem
+Startscreen. Ein Set ist dort eine Tabelle: oben legt man fest, woraus
+jede Gruppe besteht - beliebig viele Mitglieder, jedes mit eigenem Namen
+(z. B. "Flagge", "Hauptstadt") und der Wahl Bild oder Text, mindestens je
+eines von beiden. Darunter stehen die Gruppen als Zeilen. Bilder wählt man als Datei vom eigenen Rechner. Beim Speichern
+fragt der Editor, wo das Set liegen soll:
 
 * **Nur lokal** - eine Datei im Benutzerordner dieses Geräts (nicht in
   `assets/content/`). Privat: lokal spielbar und in Lobbys, die man selbst
