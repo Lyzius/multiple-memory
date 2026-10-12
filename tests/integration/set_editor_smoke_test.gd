@@ -76,10 +76,16 @@ func _open_editor() -> bool:
 func _back_on_start_screen() -> bool:
 	return main._lobby.visible and not editor.visible
 
+## Text into a field the way typing does it - with the change signal a
+## plain assignment would not send.
+func _type(field: LineEdit, text: String) -> void:
+	field.text = text
+	field.text_changed.emit(text)
+
 ## Two picture files as a user would pick them in the file dialog (which
 ## itself is the operating system's and can't be driven from here).
 func _fill_form() -> void:
-	editor._name_edit.text = TEST_SET_NAME
+	_type(editor._name_edit, TEST_SET_NAME)
 	var rows: Array = editor._groups_box.get_children()
 	var texts := ["Test", "Mikroskop"]
 	for i in range(2):
@@ -87,7 +93,7 @@ func _fill_form() -> void:
 		picture.fill(Color(0.3 + 0.4 * i, 0.5, 0.7))
 		picture.save_png(PICTURE_PATH)
 		editor._set_cell_picture_from_file(rows[i].get_child(0), PICTURE_PATH)
-		(rows[i].get_child(1) as LineEdit).text = texts[i]
+		_type(rows[i].get_child(1), texts[i])
 
 func _run() -> bool:
 	_clean_up()
@@ -112,8 +118,8 @@ func _run() -> bool:
 		return _fail("the Windows app must offer 'Sets bearbeiten' on the start screen")
 	if not _open_editor():
 		return _fail("'Sets bearbeiten' must switch to the set editor")
-	if editor._groups_box.get_child_count() != SetEditorView.MIN_GROUPS:
-		return _fail("a new set must start with the minimum number of empty group rows")
+	if editor._groups_box.get_child_count() != SetEditorView.INITIAL_GROUPS:
+		return _fail("a new set must start with a few empty group rows")
 
 	if editor._picker.get_item_text(editor._picker.selected) != "Neues Set":
 		return _fail("while creating a set the picker must read 'Neues Set'")
@@ -130,15 +136,28 @@ func _run() -> bool:
 		return _fail("the example set must be changeable and deletable like any other")
 	_pick(SetEditorView.NEW_SET_ITEM)
 
-	# --- Incomplete input is refused with a readable message ---
+	# --- An incomplete form can't be saved: the button is greyed out,
+	# nothing pops up ---
 	var local_path := ContentLibrary.LOCAL_DIR.path_join(TEST_SET_ID + ".json")
+	if not editor._save_button.disabled or editor._status_label.text != "" or editor._save_button.tooltip_text != "":
+		return _fail("an empty form must grey out 'Speichern' without any message or tooltip")
 	editor._save_button.pressed.emit()
-	if editor._status_label.text == "" or FileAccess.file_exists(local_path) or not editor.visible:
-		return _fail("saving an empty form must be refused, not write a file or leave the editor")
+	if FileAccess.file_exists(local_path) or not editor.visible:
+		return _fail("an incomplete form must not be saved")
+	_type(editor._name_edit, TEST_SET_NAME)
+	if not editor._save_button.disabled:
+		return _fail("a name alone must not be enough to save")
+	await process_frame
+	await process_frame
+	var member_name_field: LineEdit = editor._members_box.get_child(0).get_child(0)
+	if absf(editor._name_edit.size.y - member_name_field.size.y) > 0.5:
+		return _fail("the set name's field must be as high as a member's name field (%.1f vs %.1f)" % [editor._name_edit.size.y, member_name_field.size.y])
 
 	# --- "Lokal": a private file on this device, nothing on the server,
 	# and saving leads straight back to the start screen ---
 	_fill_form()
+	if editor._save_button.disabled:
+		return _fail("a complete form must enable 'Speichern'")
 	editor._save_button.pressed.emit()
 	if not FileAccess.file_exists(local_path):
 		return _fail("saving locally must write %s (status: '%s')" % [local_path, editor._status_label.text])
@@ -186,12 +205,18 @@ func _run() -> bool:
 	if editor._groups_box.get_child_count() != 2 or editor._picture_button(first_row.get_child(0)).icon == null:
 		return _fail("reopening a saved set must show its groups with their pictures")
 
-	# A group without a picture is refused - there is no text stand-in.
+	# Saving asks for a name and one complete group, nothing more: one
+	# unfinished group does not block it, none complete does.
 	var kept_picture: Dictionary = first_row.get_child(0).get_meta("picture")
 	editor._set_cell_picture(first_row.get_child(0), {})
-	editor._save_button.pressed.emit()
-	if editor._status_label.text != SetEditorView.INCOMPLETE_GROUP_MESSAGE or not editor.visible:
-		return _fail("a group without a picture must be refused, got '%s'" % editor._status_label.text)
+	if editor._save_button.disabled:
+		return _fail("one complete group must be enough to save, whatever the other rows look like")
+	var second_row: Control = editor._groups_box.get_child(1)
+	var second_picture: Dictionary = second_row.get_child(0).get_meta("picture")
+	editor._set_cell_picture(second_row.get_child(0), {})
+	if not editor._save_button.disabled or editor._status_label.text != "":
+		return _fail("without any complete group 'Speichern' must be greyed out, silently")
+	editor._set_cell_picture(second_row.get_child(0), second_picture)
 
 	# --- Row layout: compact while empty, a chosen picture makes the row
 	# taller without stretching what stands next to it ---
@@ -207,6 +232,8 @@ func _run() -> bool:
 	if (editor._header_row.get_child(0) as Label).text != "Bild" or (editor._header_row.get_child(1) as Label).text != "Text":
 		return _fail("unnamed members must be headed 'Bild' / 'Text'")
 	editor._set_cell_picture(first_row.get_child(0), kept_picture)
+	if editor._save_button.disabled:
+		return _fail("choosing the missing picture must enable 'Speichern' again")
 	await process_frame
 	await process_frame
 	if absf(empty_button.size.x - empty_button.size.y) > 0.5 or empty_button.size.y < SetEditorView.PICTURE_SIZE:
@@ -264,12 +291,16 @@ func _run() -> bool:
 	if (editor._members_box.get_child(2).get_child(0) as LineEdit).text != "Flagge":
 		return _fail("reopening the set must restore the member's name")
 
-	# A set without any picture member is refused.
+	# Switching members to text empties their cells: no complete group is
+	# left, so there is nothing to save until one is filled in again.
 	(editor._members_box.get_child(0).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
 	(editor._members_box.get_child(2).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
-	editor._save_button.pressed.emit()
-	if editor._status_label.text != SetEditorView.MEMBER_MIX_MESSAGE or not editor.visible:
-		return _fail("a set with only text members must be refused, got '%s'" % editor._status_label.text)
+	if not editor._save_button.disabled or editor._status_label.text != "":
+		return _fail("with every group missing entries 'Speichern' must be greyed out, silently")
+	for i in [0, 2]:
+		_type(editor._groups_box.get_child(0).get_child(i), "nur Text")
+	if editor._save_button.disabled:
+		return _fail("which kinds of members a set has must not matter for saving")
 	(editor._members_box.get_child(2).get_child(2) as Button).pressed.emit()
 	if editor._columns.size() != 2 or editor._groups_box.get_child(0).get_child_count() != 3:
 		return _fail("removing a member must remove its cell from every group")
@@ -280,14 +311,14 @@ func _run() -> bool:
 	editor._storage.select(SetEditorView.STORAGE_SERVER)
 	if not editor._password_edit.visible:
 		return _fail("choosing 'Server' must ask for the server password")
-	editor._password_edit.text = "wrong"
+	_type(editor._password_edit, "wrong")
 	editor._save_button.pressed.emit()
 	if not await _wait_until(func(): return editor._status_label.text == SetEditorView.ERROR_MESSAGES["invalid_token"]):
 		return _fail("a wrong password must be reported, got '%s'" % editor._status_label.text)
 	if _server_has_set() or not editor.visible:
 		return _fail("a wrong password must not change the server's catalog or leave the editor")
 
-	editor._password_edit.text = SERVER_PASSWORD
+	_type(editor._password_edit, SERVER_PASSWORD)
 	editor._save_button.pressed.emit()
 	if not await _wait_until(func(): return _server_has_set()):
 		return _fail("with the right password the set must appear in the server's catalog (status: '%s')" % editor._status_label.text)

@@ -16,10 +16,11 @@ func test_rejects_group_size_too_small(t) -> void:
 	var result: Dictionary = Rules.start_game(set, ["image_1"], {"mode": "all"}, [1, 2], {}, 1)
 	t.expect_eq(result.get("error"), "group_size_too_small", "a single active role cannot form a group")
 
-func test_rejects_missing_content_mix(t) -> void:
+func test_a_group_may_consist_of_pictures_only(t) -> void:
 	var set := TestHelpers.image_only_set()
-	var result: Dictionary = Rules.start_game(set, ["image_1", "image_2"], {"mode": "all"}, [1, 2], {}, 1)
-	t.expect_eq(result.get("error"), "content_mix_required", "a group without at least one image and one text role must be rejected")
+	var result: Dictionary = Rules.start_game(set, ["image_1", "image_2"], {"mode": "all"}, [1, 2], {1: "Alice", 2: "Bob"}, 1)
+	t.expect_true(result.has("state"), "a set without any text role must be playable")
+	t.expect_eq(result["state"].cards.size(), 2, "one group of two pictures makes two cards")
 
 func test_rejects_unknown_role(t) -> void:
 	var set := TestHelpers.animal_set_pairs()

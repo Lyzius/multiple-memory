@@ -108,8 +108,8 @@ Der Host wählt in der Lobby:
 3. wie viele/welche Gruppen teilnehmen (`"all"`, `"random_count"` oder
    `"manual"`).
 
-`Rules.start_game()` validiert diese Auswahl (u. a. Pflicht-Mix: mindestens
-eine Bild- und eine Text-Rolle müssen aktiv sein) und baut daraus die
+`Rules.start_game()` validiert diese Auswahl (Bilder, Texte oder beides
+gemischt - eine bestimmte Mischung ist nicht vorgeschrieben) und baut daraus die
 tatsächlichen `Card`-Instanzen.
 
 ## Content-Autorenformat (`addons/holiday_memory/content_loader.gd`)
@@ -230,7 +230,7 @@ Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
 `tests/test_runner.gd` als `SceneTree`-Skript, siehe README.
 
 * `tests/rules/test_game_setup.gd` - Validierung und Determinismus von
-  `Rules.start_game()` (Spieleranzahl, Pflicht-Mix, Gruppenauswahl-Modi,
+  `Rules.start_game()` (Spieleranzahl, Gruppenauswahl-Modi,
   Seed-Reproduzierbarkeit)
 * `tests/rules/test_turn_flow.gd` - Flip-Validierung, Treffer/Fehlversuch,
   insbesondere der Teiltreffer-bei-Gruppengröße-3-Fall

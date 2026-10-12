@@ -32,7 +32,7 @@ static func animal_set_triples() -> ContentSet:
 	]
 	return ContentSet.new("animals_triples", "Tiere (Tripel)", roles, groups)
 
-## Only image roles - used to test the mandatory content-type mix rule.
+## Only image roles - a group needs no particular mix of pictures and texts.
 static func image_only_set() -> ContentSet:
 	var roles: Array[ContentRole] = [
 		ContentRole.new("image_1", ContentRole.TYPE_IMAGE, "Bild 1"),

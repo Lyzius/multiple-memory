@@ -36,9 +36,15 @@ const EMPTY_PICTURE_HEIGHT := 31
 const EMPTY_PICTURE_TEXT := "+"
 const REMOVE_BUTTON_WIDTH := 32
 const MEMBER_TYPE_WIDTH := 150
+## Height of a member's line - set by its Text/Bild switch
+## (SegmentedControl: tab height plus the track's padding on both sides).
+## The set name's field is given the same.
+const MEMBER_ROW_HEIGHT := 36
+const SPACER_BEFORE_ADD_BUTTON := 10
 const MEMBER_NAME_MAX_LENGTH := 30
 const MAX_COLUMNS := 6
-const MIN_GROUPS := 2
+## Empty rows a new set starts with.
+const INITIAL_GROUPS := 2
 
 const NEW_SET_ITEM := "Neues Set"
 const SERVER_NAME_FORMAT := "%s (Server)"
@@ -49,8 +55,7 @@ const NAME_FORMATS := {
 }
 const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
 const MEMBER_PLACEHOLDER_FORMAT := "Gruppenmitglied %d"
-const INCOMPLETE_GROUP_MESSAGE := "Einträge fehlen."
-const MEMBER_MIX_MESSAGE := "Mindestens ein Bild und ein Text."
+const PICTURES_TOO_LARGE := "set_images_too_large"
 const ERROR_MESSAGES := {
 	"uploads_disabled": "Server nimmt keine Sets an.",
 	"invalid_token": "Falsches Passwort.",
@@ -126,11 +131,14 @@ func build_ui() -> void:
 
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Set-Name"
+	_name_edit.custom_minimum_size = Vector2(0, MEMBER_ROW_HEIGHT)
+	_name_edit.text_changed.connect(func(_new_text: String): _update_save_enabled())
 	box.add_child(_name_edit)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_members_box = VBoxContainer.new()
 	box.add_child(_members_box)
+	_add_spacer(box, SPACER_BEFORE_ADD_BUTTON)
 	_add_member_button = Button.new()
 	_add_member_button.text = "Mitglied hinzufügen"
 	_add_member_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
@@ -151,6 +159,7 @@ func build_ui() -> void:
 	_groups_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_groups_box)
 
+	_add_spacer(box, SPACER_BEFORE_ADD_BUTTON)
 	var add_group_button := Button.new()
 	add_group_button.text = "Gruppe hinzufügen"
 	add_group_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
@@ -170,6 +179,7 @@ func build_ui() -> void:
 	_password_edit = LineEdit.new()
 	_password_edit.placeholder_text = "Passwort"
 	_password_edit.secret = true
+	_password_edit.text_changed.connect(func(_new_text: String): _update_save_enabled())
 	_password_edit.visible = false
 	box.add_child(_password_edit)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
@@ -288,7 +298,7 @@ func _start_new_set() -> void:
 		{"id": "image_1", "type": ContentRole.TYPE_IMAGE, "name": ""},
 		{"id": "text_1", "type": ContentRole.TYPE_TEXT, "name": ""},
 	])
-	for i in range(MIN_GROUPS):
+	for i in range(INITIAL_GROUPS):
 		_add_group()
 	_delete_button.disabled = true
 
@@ -360,6 +370,7 @@ func _set_member_type(column: Dictionary, content_type: String) -> void:
 		row.add_child(cell)
 		row.move_child(cell, index)
 	_rebuild_header()
+	_update_save_enabled()
 
 func _free_column_id(content_type: String) -> String:
 	var prefix: String = "image" if content_type == ContentRole.TYPE_IMAGE else "text"
@@ -420,6 +431,7 @@ func _rebuild_members() -> void:
 
 	_add_member_button.disabled = _columns.size() >= MAX_COLUMNS
 	_rebuild_header()
+	_update_save_enabled()
 
 ## The member names once more, as headings right above the groups' cells.
 func _rebuild_header() -> void:
@@ -474,9 +486,11 @@ func _add_group(values: Array = []) -> void:
 	remove_button.pressed.connect(func():
 		_groups_box.remove_child(row)
 		row.queue_free()
+		_update_save_enabled()
 	)
 	row.add_child(remove_button)
 	_groups_box.add_child(row)
+	_update_save_enabled()
 
 ## A picture cell is a button (its picture, {} while none is chosen, sits
 ## in its "picture" meta), a text cell a LineEdit. Both keep their own
@@ -502,6 +516,7 @@ func _make_cell(column: Dictionary) -> Control:
 	else:
 		var field := LineEdit.new()
 		field.placeholder_text = "Text"
+		field.text_changed.connect(func(_new_text: String): _update_save_enabled())
 		cell = field
 	_size_like_cell(cell, column)
 	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -536,23 +551,41 @@ func _set_cell_picture(cell: Control, picture: Dictionary) -> void:
 	button.icon = texture
 	button.text = "" if texture != null else EMPTY_PICTURE_TEXT
 	button.custom_minimum_size = Vector2(PICTURE_SIZE, PICTURE_SIZE if texture != null else EMPTY_PICTURE_HEIGHT)
+	_update_save_enabled()
 
 func _on_storage_selected(id) -> void:
 	_storage_id = id
 	_password_edit.visible = id == STORAGE_SERVER
+	_update_save_enabled()
 
-## Returns {"set": ContentSet} or {"error": String (already readable)}.
+## "Speichern" is clickable as soon as the set has a name and one complete
+## group - nothing else is asked for. What is still missing is deliberately
+## not spelled out anywhere - no message, no tooltip; the greyed-out button
+## is the whole feedback. The one exception is a technical limit nobody
+## could guess: pictures that together are too large to store.
+func _update_save_enabled() -> void:
+	if _save_button == null:
+		return
+	# While a member is being added, removed or switched, the rows are for
+	# a moment out of step with the members - the change in progress
+	# checks again once it is done.
+	for row in _groups_box.get_children():
+		if row.get_child_count() != _columns.size() + 1:
+			return
+	var built := _build_set()
+	_save_button.disabled = not built.has("set")
+	if built.get("error", "") == PICTURES_TOO_LARGE:
+		_status_label.text = _readable(PICTURES_TOO_LARGE)
+	elif _status_label.text == _readable(PICTURES_TOO_LARGE):
+		_status_label.text = ""
+
+## The set as the form describes it: every group that has an entry for
+## each member; rows still missing something are left out. Returns
+## {"set": ContentSet} or {"error": String} if it can't be saved yet.
 func _build_set() -> Dictionary:
 	var set_name: String = _name_edit.text.strip_edges()
 	if set_name == "":
-		return {"error": "Name fehlt."}
-	var has_picture := false
-	var has_text := false
-	for column in _columns:
-		has_picture = has_picture or column["type"] == ContentRole.TYPE_IMAGE
-		has_text = has_text or column["type"] == ContentRole.TYPE_TEXT
-	if not (has_picture and has_text):
-		return {"error": MEMBER_MIX_MESSAGE}
+		return {"error": "name_missing"}
 
 	var groups: Array[ContentGroup] = []
 	var images: Dictionary = {}
@@ -580,18 +613,16 @@ func _build_set() -> Dictionary:
 				if group_name == "":
 					group_name = text_value
 			filled += 1
-		if filled == 0:
-			continue  # an untouched row is simply not part of the set
 		if filled < _columns.size():
-			return {"error": INCOMPLETE_GROUP_MESSAGE}
+			continue  # an untouched or unfinished row is not part of the set
 		for image_id in group_images:
 			images[image_id] = group_images[image_id]
 			images_size += str(group_images[image_id]["data"]).length()
 		groups.append(ContentGroup.new(group_id, group_name, members))
-	if groups.size() < MIN_GROUPS:
-		return {"error": "Mindestens %d Gruppen." % MIN_GROUPS}
+	if groups.is_empty():
+		return {"error": "no_complete_group"}
 	if images_size > ContentLoader.MAX_SET_IMAGES_BASE64:
-		return {"error": _readable("set_images_too_large")}
+		return {"error": PICTURES_TOO_LARGE}
 
 	var roles: Array[ContentRole] = []
 	for i in range(_columns.size()):
@@ -624,11 +655,12 @@ func _is_id_taken(id: String) -> bool:
 # ---------------------------------------------------------------------------
 
 ## A successful save leads straight back to where the editor was opened
-## from (closed); only a refusal keeps the form open, with the reason.
+## from (closed). An incomplete form can't get here through the button
+## (see _update_save_enabled()); what can still go wrong is the server
+## refusing, and that keeps the form open with the reason.
 func _save() -> void:
 	var built := _build_set()
 	if built.has("error"):
-		_status_label.text = built["error"]
 		return
 	var set: ContentSet = built["set"]
 
