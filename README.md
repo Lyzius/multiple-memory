@@ -63,14 +63,15 @@ Headless-Läufen erst nach einem Reimport erkennt.)
 ## Tests ausführen
 
 ```bash
-tools/run-tests.sh
+bash tools/run-tests.sh
 ```
 
-Setzt `GODOT` als Umgebungsvariable, falls die Engine nicht unter einem der
+Führt die Unit-Tests und jeden Test unter `tests/integration/` aus (der
+eigentliche Runner liegt in `addons/shared/tools/`). Setzt `GODOT` als Umgebungsvariable, falls die Engine nicht unter einem der
 Standardpfade gefunden wird:
 
 ```bash
-GODOT=/pfad/zu/Godot tools/run-tests.sh
+GODOT=/pfad/zu/Godot bash tools/run-tests.sh
 ```
 
 Die Tests laufen vollständig headless (`godot --headless --script
@@ -171,7 +172,7 @@ IP und Schlüssel gehören nicht ins Repo.
 ## Web-Build
 
 ```bash
-bash tools/rebuild-web.sh
+bash tools/export.sh web
 ```
 
 exportiert nach `build/web/` (Export-Vorlagen für die installierte
@@ -182,11 +183,11 @@ des Servers.
 ## Windows-Build
 
 ```bash
-godot --headless --path . --export-release "Windows Desktop" "build/windows/Holiday Memory.exe"
+bash tools/export.sh windows
 ```
 
-Eine einzelne `.exe` ohne weitere Dateien. Nur sie hat den Set-Editor
-("Sets bearbeiten" auf dem Startscreen).
+Eine einzelne `.exe` unter `build/windows/`, ohne weitere Dateien. Nur sie
+hat den Set-Editor ("Sets bearbeiten" auf dem Startscreen).
 
 ## Architektur
 

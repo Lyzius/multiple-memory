@@ -127,6 +127,7 @@ func build_ui() -> void:
 	_picker.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_picker.item_selected.connect(_on_picked)
 	box.add_child(_picker)
+	DropdownStyle.apply(_picker)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_name_edit = LineEdit.new()

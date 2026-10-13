@@ -201,19 +201,21 @@ Client ◀──{"type":"state_update", "state":..., "events":...}── GameSer
   (`HolidayMemoryRoomManager`, erweitert das allgemeine `RoomManager`) -
   verwaltet `room_id -> Room`; die kurzen, vorlesbaren Join-Codes
   (Alphabet ohne 0/O/1/I) kommen aus der Basisklasse.
-* `server/game_server.gd` (`GameServer`) - die einzige Stelle mit echtem
-  Socket-Code: `TCPServer` + `WebSocketPeer.accept_stream()` pro
-  Verbindung, kein High-Level-RPC. Dispatcht rohe `{"type": ...}`-
-  Nachrichten (`create_room`, `join_room`, `configure_game`,
-  `start_game`, `action`, `play_again`, `return_to_lobby`) an
-  Room/RoomManager. `play_again` ist eine Stimme, kein Befehl: jede Stimme
-  geht als `advance_update` (n/N) an alle, erst wenn alle im Room gestimmt
-  haben, startet die nächste Partie. `return_to_lobby` bleibt dem Host
-  vorbehalten. Dazu Nachrichten außerhalb jedes Rooms für den
-  Set-Katalog (`list_content_sets`, `get_content_set`, `save_content_set`,
-  `delete_content_set`), siehe "Content-Sets: zwei Orte".
-* `server/main.gd` - CLI-Einstiegspunkt (`--port=`/`--bind=`, Default
-  Port 9081), pollt den Server jeden Frame über `SceneTree._process()`.
+* `server/game_server.gd` (`GameServer`) - erweitert `LobbyServer` aus
+  `addons/shared`. Sockets (`TCPServer` + `WebSocketPeer.accept_stream()`
+  pro Verbindung, kein High-Level-RPC), Raum erstellen/beitreten und das
+  Verteilen der Spielerliste kommen von dort; hier steht nur, was Holiday
+  Memory dazu beiträgt: die Spielnachrichten (`configure_game`,
+  `start_game`, `action`, `play_again`, `return_to_lobby`), was die Lobby
+  zusätzlich erfährt (wählbare Sets, aktuelle Auswahl) und der Set-Katalog
+  (`list_content_sets`, `get_content_set`, `save_content_set`,
+  `delete_content_set`, siehe "Content-Sets: zwei Orte"). `play_again` ist
+  eine Stimme, kein Befehl: jede Stimme geht als `advance_update` (n/N) an
+  alle, erst wenn alle im Room gestimmt haben, startet die nächste Partie.
+  `return_to_lobby` bleibt dem Host vorbehalten.
+* `server/main.gd` - Einstiegspunkt; die Kommandozeile (`--port=`/
+  `--bind=`, Default Port 9081) wertet `ServerCli` aus `addons/shared` aus.
+  Pollt den Server jeden Frame über `SceneTree._process()`.
 
 **Bewusst nicht im MVP:** Reconnect nach Verbindungsabbruch (Color Party
 dokumentiert das selbst als "funktioniert grundlegend, aber
@@ -278,14 +280,16 @@ main.gd ──▶ GameScreen (addons/shared)                 Spielerleiste, Spie
       └─ SetEditorView                                 Sets anlegen (nur Windows-App)
 ```
 
-**Startscreen/Warteraum.** Aussehen und Ablauf gehören komplett
-`LobbyScreen` (das Color-Party-Design); `client/ui/online_lobby_view.gd`
-verbindet ihn nur mit dem `NetworkGameController` und steuert das einzig
-Spielspezifische bei: die Content-Set-Auswahl des Hosts im Warteraum (Gäste
-sehen sie nur). Auch die beiden weiteren Buttons des Startscreens sind
-Leerstellen von `LobbyScreen`, die diese Datei nur füllt: "Lokal" neben
-"Lobby erstellen" (`create_alternatives`) führt zum Hotseat-Setup, das dieselben Maße, Abstände und Bausteine verwendet wie der
-Warteraum.
+**Startscreen/Warteraum.** Aussehen (`LobbyScreen`) und Ablauf
+(`OnlineLobby`: verbinden mit Zeitlimit, Warteraum, Spielerliste,
+Host-Wechsel, Fehlermeldungen des Servers) kommen komplett aus
+`addons/shared`. `client/ui/online_lobby_view.gd` erweitert `OnlineLobby`
+nur um das, was diesem Spiel gehört: Titel und Server-Adresse, die
+Memory-Set-Auswahl des Hosts im Warteraum (Gäste sehen sie nur) und die
+beiden weiteren Buttons des Startscreens - "Lokal" neben "Lobby erstellen"
+und "Sets bearbeiten" darunter, beides Leerstellen von `LobbyScreen`. Das
+Hotseat-Setup hinter "Lokal" verwendet dieselben Maße, Abstände und
+Bausteine wie der Warteraum.
 
 **Spielbildschirm.** Der Rahmen ist `GameScreen`: oben die `PlayerBar` im
 Color-Party-Format, darunter mittig die Leerstelle für das Spielfeld,
@@ -300,7 +304,8 @@ Leerstellen der Bausteine: Punktetext "n Gruppen", Sortierung der Rangliste,
 wer hervorgehoben ist.
 
 **Lokal und online, ein Code.**
-`networking/client/network_game_controller.gd` ist das Online-Gegenstück zu
+`networking/client/network_game_controller.gd` (erweitert `LobbyClient` aus
+`addons/shared`, der Verbinden und Lobby mitbringt) ist das Online-Gegenstück zu
 `client/local/local_game_controller.gd`: gleiche Form zum Spielbildschirm
 hin (`state`, `event_emitted`, `flip_card()`), nur dass der eine `Rules`
 direkt aufruft und beim anderen Züge an den Server gehen und dessen Antwort

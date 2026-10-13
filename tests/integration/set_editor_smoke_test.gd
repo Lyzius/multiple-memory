@@ -52,7 +52,7 @@ func _clean_up() -> void:
 	DirAccess.remove_absolute(PICTURE_PATH)
 
 func _server_has_set(set_id: String = TEST_SET_ID) -> bool:
-	for set in server.room_manager.get_content_sets():
+	for set in server.memory_rooms.get_content_sets():
 		if set.id == set_id:
 			return true
 	return false
@@ -328,7 +328,7 @@ func _run() -> bool:
 		return _fail("the server must persist an uploaded set so it survives a restart")
 	var restarted := GameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	var survived := false
-	for set in restarted.room_manager.get_content_sets():
+	for set in restarted.memory_rooms.get_content_sets():
 		if set.id == TEST_SET_ID:
 			survived = true
 	if not survived:

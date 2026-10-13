@@ -89,6 +89,7 @@ func _ready() -> void:
 	add_child(_set_editor)
 
 	_build_setup_header()
+	DropdownStyle.apply(_content_set_option)
 	_rebuild_player_name_fields(Rules.MIN_PLAYERS)
 	_show_lobby()
 
@@ -149,7 +150,7 @@ func _set_choices(choices: Array) -> void:
 		if choices[i]["name"] == selected_name:
 			_content_set_option.select(i)
 	_start_button.disabled = choices.is_empty()
-	_setup_error_label.text = "Kein Content-Set gefunden." if choices.is_empty() else ""
+	_setup_error_label.text = "Kein Memory-Set gefunden." if choices.is_empty() else ""
 
 ## The parts of the local setup screen that are shared components rather
 ## than plain scene nodes: the same title as on the start screen, and the

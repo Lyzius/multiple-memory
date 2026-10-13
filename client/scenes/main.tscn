@@ -47,7 +47,7 @@ layout_mode = 2
 
 [node name="ContentSetLabel" type="Label" parent="SetupPanel"]
 layout_mode = 2
-text = "Content-Set"
+text = "Memory-Set"
 horizontal_alignment = 1
 
 [node name="ContentSetOption" type="OptionButton" parent="SetupPanel"]
