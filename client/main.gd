@@ -59,6 +59,7 @@ var _last_player_colors: Dictionary = {}
 
 func _ready() -> void:
 	add_child(ContentScaler.new())
+	GameTheme.apply(get_window())
 	_local_controller = LocalGameController.new()
 	_local_controller.event_emitted.connect(_on_event)
 	_controller = _local_controller
@@ -79,7 +80,7 @@ func _ready() -> void:
 	_lobby.build_ui()
 	_lobby.game_started.connect(_on_online_game_started)
 	_lobby.back_in_lobby.connect(_show_lobby)
-	_lobby.local_requested.connect(_show_setup)
+	_lobby.local_requested.connect(_on_local_requested)
 	_lobby.edit_sets_requested.connect(_show_set_editor)
 	add_child(_lobby)
 
@@ -91,6 +92,10 @@ func _ready() -> void:
 	_build_setup_header()
 	DropdownStyle.apply(_content_set_option)
 	_rebuild_player_name_fields(MemoryRules.MIN_PLAYERS)
+	# Whatever changes the height of what is in it - a first set in the
+	# dropdown, another player - is followed, so the box stays centered.
+	_setup_panel.minimum_size_changed.connect(_center_setup_panel)
+	_center_setup_panel()
 	_show_lobby()
 
 ## Exactly one of the four screens is visible at any time.
@@ -109,6 +114,23 @@ func _show_lobby() -> void:
 # Local (hotseat) setup
 # ---------------------------------------------------------------------------
 
+## "Lokal" on the start screen. Which sets there are to play has to be
+## asked from the server first; until that is known the start screen stays
+## up with its title in the loading state - the same moment a click on
+## "Lobby erstellen"/"Beitreten" gets - instead of showing a setup screen
+## that is still empty.
+func _on_local_requested() -> void:
+	_game_generation += 1
+	var generation := _game_generation
+	_lobby.screen.begin_loading()
+	var choices: Array = await _load_set_choices()
+	await _lobby.screen.finish_loading()
+	if generation != _game_generation:
+		return
+	_set_choices(choices)
+	_show_setup()
+
+## The local setup, with the sets as they were last loaded.
 func _show_setup() -> void:
 	_game_generation += 1
 	_controller = _local_controller
@@ -116,29 +138,24 @@ func _show_setup() -> void:
 	_game_screen.close_end_dialog()
 	_show_only(_setup_panel)
 	_setup_error_label.text = ""
-	_refresh_available_sets()
 
 ## What can be played here: the server's public sets, then this device's
-## own private ones. The private ones are there at once; the server's
-## follow as soon as it answers, and are simply missing while it can't be
-## reached.
-func _refresh_available_sets() -> void:
-	var generation := _game_generation
+## own private ones. While the server can't be reached, only the latter.
+## Sets saved unfinished, without a single complete group, are left out.
+func _load_set_choices() -> Array:
 	var choices: Array = []
+	for set_meta in await ServerCatalog.list_sets(get_tree(), _lobby.server_url):
+		if not set_meta["playable"]:
+			continue
+		choices.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"]})
 	for set in ContentLibrary.load_local():
+		if not set.is_playable():
+			continue
 		choices.append({"name": ContentLibrary.PRIVATE_NAME_FORMAT % set.name, "set": set, "server_id": ""})
-	_set_choices(choices)
-
-	var server_sets: Array = await ServerCatalog.list_sets(get_tree(), _lobby.server_url)
-	if generation != _game_generation or server_sets.is_empty():
-		return
-	var with_server: Array = []
-	for set_meta in server_sets:
-		with_server.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"]})
-	with_server.append_array(choices)
-	_set_choices(with_server)
+	return choices
 
 ## Keeps whatever was selected selected, as far as it is still there.
+## Without any set there is simply nothing to start.
 func _set_choices(choices: Array) -> void:
 	var selected_name: String = ""
 	if _content_set_option.selected >= 0 and _content_set_option.selected < _set_choices_list.size():
@@ -150,20 +167,12 @@ func _set_choices(choices: Array) -> void:
 		if choices[i]["name"] == selected_name:
 			_content_set_option.select(i)
 	_start_button.disabled = choices.is_empty()
-	_setup_error_label.text = "Kein Memory-Set gefunden." if choices.is_empty() else ""
 
 ## The parts of the local setup screen that are shared components rather
 ## than plain scene nodes: the same title as on the start screen, and the
 ## player count as a segmented control. Sizes and spacing of the rest of
 ## SetupPanel (client/scenes/main.tscn) mirror LobbyScreen's waiting room.
 func _build_setup_header() -> void:
-	# Grow downward only, from where LobbyScreen's box starts: the title
-	# then sits at the same height as on the start screen, however many
-	# player rows follow below it.
-	_setup_panel.grow_vertical = Control.GROW_DIRECTION_END
-	_setup_panel.offset_top = -LobbyScreen.BOX_MIN_HEIGHT / 2.0
-	_setup_panel.offset_bottom = LobbyScreen.BOX_MIN_HEIGHT / 2.0
-
 	var title := BlinkingTitle.new()
 	title.setup(MemoryLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
 	_setup_panel.add_child(title)
@@ -176,6 +185,25 @@ func _build_setup_header() -> void:
 	_player_count_control.setup(count_options)
 	_player_count_control.selected.connect(_rebuild_player_name_fields)
 	$SetupPanel/PlayerCountLabel.add_sibling(_player_count_control)
+
+## The same rule as LobbyScreen's box - a box centered on the screen, the
+## title its first line - but sized for the most this screen can ever
+## hold: the box counts as high as it gets with every player seat taken,
+## and what is in it grows downward only. So the title stays where it is
+## whatever the player count, and the fullest setup is the one that sits
+## exactly centered.
+func _center_setup_panel() -> void:
+	var max_height: float = _setup_panel.get_minimum_size().y
+	if not _player_rows.is_empty():
+		var row: Control = _player_names_box.get_child(0)
+		var row_step: float = row.get_combined_minimum_size().y + _player_names_box.get_theme_constant("separation")
+		max_height += (MemoryRules.MAX_PLAYERS - _player_rows.size()) * row_step
+	max_height = maxf(max_height, LobbyScreen.BOX_MIN_HEIGHT)
+	_setup_panel.anchor_top = 0.5
+	_setup_panel.anchor_bottom = 0.5
+	_setup_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_setup_panel.offset_top = -max_height / 2.0
+	_setup_panel.offset_bottom = -max_height / 2.0 + _setup_panel.get_combined_minimum_size().y
 
 func _rebuild_player_name_fields(count: int) -> void:
 	for child in _player_names_box.get_children():

@@ -96,7 +96,8 @@ func _build_options(options_box: VBoxContainer, host: bool) -> void:
 		options_box.add_child(_set_display_label)
 
 ## What the host can pick: every public set the server offers, then this
-## device's own private sets. Guests only see the name of the choice.
+## device's own private sets - as far as they have a complete group to
+## play with. Guests only see the name of the choice.
 func _update_options(data: Dictionary) -> void:
 	_available_sets = data.get("available_sets", [])
 	var config: Dictionary = data.get("config", {})
@@ -108,11 +109,15 @@ func _update_options(data: Dictionary) -> void:
 
 	_host_choices.clear()
 	for set_meta in _available_sets:
+		if int(set_meta.get("group_count", 1)) == 0:
+			continue
 		var role_ids: Array = []
 		for role in set_meta["roles"]:
 			role_ids.append(role["id"])
 		_host_choices.append({"id": str(set_meta["id"]), "name": str(set_meta["name"]), "role_ids": role_ids, "custom_set": {}})
 	for set in ContentLibrary.load_local():
+		if not set.is_playable():
+			continue
 		var role_ids: Array = []
 		for role in set.roles:
 			role_ids.append(role.id)

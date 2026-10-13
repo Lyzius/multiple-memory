@@ -136,17 +136,20 @@ func _run() -> bool:
 		return _fail("the example set must be changeable and deletable like any other")
 	_pick(SetEditorView.NEW_SET_ITEM)
 
-	# --- An incomplete form can't be saved: the button is greyed out,
-	# nothing pops up ---
+	# --- A form without a name can't be saved: the button is greyed out,
+	# nothing pops up. The name is all that is asked for. ---
 	var local_path := ContentLibrary.LOCAL_DIR.path_join(TEST_SET_ID + ".json")
 	if not editor._save_button.disabled or editor._status_label.text != "" or editor._save_button.tooltip_text != "":
 		return _fail("an empty form must grey out 'Speichern' without any message or tooltip")
 	editor._save_button.pressed.emit()
 	if FileAccess.file_exists(local_path) or not editor.visible:
-		return _fail("an incomplete form must not be saved")
+		return _fail("a form without a name must not be saved")
 	_type(editor._name_edit, TEST_SET_NAME)
-	if not editor._save_button.disabled:
-		return _fail("a name alone must not be enough to save")
+	if editor._save_button.disabled:
+		return _fail("a name alone must be enough to save")
+	var name_only: Dictionary = editor._build_set()
+	if not name_only.has("set") or ContentLoader.validate(name_only["set"].to_dict()) != "" or name_only["set"].is_playable():
+		return _fail("a set with nothing but a name must be storable, and not playable yet")
 	await process_frame
 	await process_frame
 	var member_name_field: LineEdit = editor._members_box.get_child(0).get_child(0)
@@ -179,10 +182,12 @@ func _run() -> bool:
 			if content_set_option.get_item_text(i) == item_text:
 				return i
 		return -1
-	if not main.get_node("SetupPanel").visible or option_index.call(ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME) == -1:
+	if not await _wait_until(func(): return main.get_node("SetupPanel").visible):
+		return _fail("'Lokal' must lead to the local setup once the sets are loaded")
+	if option_index.call(ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME) == -1:
 		return _fail("a privately saved set must be selectable in the local setup, marked as private")
-	if not await _wait_until(func(): return option_index.call(example.name) != -1):
-		return _fail("the local setup must offer the server's sets")
+	if option_index.call(example.name) == -1:
+		return _fail("the local setup must offer the server's sets as soon as it appears")
 	# A server set is fetched in full when the game starts.
 	content_set_option.select(option_index.call(example.name))
 	main.get_node("SetupPanel/StartButton").pressed.emit()
@@ -205,8 +210,8 @@ func _run() -> bool:
 	if editor._groups_box.get_child_count() != 2 or editor._picture_button(first_row.get_child(0)).icon == null:
 		return _fail("reopening a saved set must show its groups with their pictures")
 
-	# Saving asks for a name and one complete group, nothing more: one
-	# unfinished group does not block it, none complete does.
+	# Unfinished groups don't block saving: they are stored along with
+	# the rest, just not played.
 	var kept_picture: Dictionary = first_row.get_child(0).get_meta("picture")
 	editor._set_cell_picture(first_row.get_child(0), {})
 	if editor._save_button.disabled:
@@ -214,8 +219,13 @@ func _run() -> bool:
 	var second_row: Control = editor._groups_box.get_child(1)
 	var second_picture: Dictionary = second_row.get_child(0).get_meta("picture")
 	editor._set_cell_picture(second_row.get_child(0), {})
-	if not editor._save_button.disabled or editor._status_label.text != "":
-		return _fail("without any complete group 'Speichern' must be greyed out, silently")
+	if editor._save_button.disabled or editor._status_label.text != "":
+		return _fail("unfinished groups must not block 'Speichern'")
+	var draft: Dictionary = editor._build_set()
+	if not draft.has("set") or draft["set"].groups.size() != 2 or draft["set"].is_playable():
+		return _fail("unfinished groups must be kept in the set, without being playable")
+	if ContentLoader.validate(draft["set"].to_dict()) != "" or draft["set"].groups[0].members.values() != ["Test"]:
+		return _fail("an unfinished group must be stored with the entries it has")
 	editor._set_cell_picture(second_row.get_child(0), second_picture)
 
 	# --- Row layout: compact while empty, a chosen picture makes the row
@@ -242,15 +252,23 @@ func _run() -> bool:
 		return _fail("a chosen picture must make the row taller (%.0f) but leave the text field as it was (%.0f, before %.0f)" % [first_row.size.y, text_field.size.y, compact_height])
 	if absf(text_field.position.y + text_field.size.y / 2.0 - first_row.size.y / 2.0) > 1.0:
 		return _fail("the text field must sit vertically centered in the taller row")
-	if editor._header_row.get_global_rect().position.y > 400.0 or editor._groups_box.get_parent().size.y < 250.0:
+	# The group list keeps room around itself, so a focused field's outline
+	# is not cut off at the scroll area's top or left edge.
+	var list_origin: Vector2 = editor._groups_scroll.get_global_rect().position
+	var first_cell_origin: Vector2 = first_row.get_child(0).get_global_rect().position
+	if first_cell_origin.x - list_origin.x < SetEditorView.FOCUS_MARGIN or first_cell_origin.y - list_origin.y < SetEditorView.FOCUS_MARGIN:
+		return _fail("the first group must not touch the scroll area's top/left edge")
+	if absf(editor._header_row.get_global_rect().position.x - first_cell_origin.x) > 0.5:
+		return _fail("the headings must stay above their columns")
+	if editor._header_row.get_global_rect().position.y > 400.0 or editor._groups_scroll.size.y < 250.0:
 		return _fail("title and controls must sit at the top so the group list gets most of the height")
 
 	# --- Members: named per set, each a picture or a text, any number ---
 	var members: VBoxContainer = editor._members_box
-	if members.get_child_count() != 2 or not (members.get_child(0).get_child(2) as Button).disabled:
+	if members.get_child_count() != 2 or not (members.get_child(0).get_child(4) as Button).disabled:
 		return _fail("a pairs set must have two members, neither of them removable")
 	editor._add_member_button.pressed.emit()
-	if members.get_child_count() != 3 or (members.get_child(0).get_child(2) as Button).disabled:
+	if members.get_child_count() != 3 or (members.get_child(0).get_child(4) as Button).disabled:
 		return _fail("adding a member must add its line and make members removable")
 	for row in editor._groups_box.get_children():
 		if row.get_child_count() != 4 or not row.get_child(2) is LineEdit:
@@ -291,19 +309,55 @@ func _run() -> bool:
 	if (editor._members_box.get_child(2).get_child(0) as LineEdit).text != "Flagge":
 		return _fail("reopening the set must restore the member's name")
 
-	# Switching members to text empties their cells: no complete group is
-	# left, so there is nothing to save until one is filled in again.
+	# Switching members to text empties their cells; the set can still
+	# be saved as it is.
 	(editor._members_box.get_child(0).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
 	(editor._members_box.get_child(2).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
-	if not editor._save_button.disabled or editor._status_label.text != "":
-		return _fail("with every group missing entries 'Speichern' must be greyed out, silently")
+	if editor._save_button.disabled or editor._status_label.text != "":
+		return _fail("groups missing entries must not block 'Speichern'")
 	for i in [0, 2]:
 		_type(editor._groups_box.get_child(0).get_child(i), "nur Text")
 	if editor._save_button.disabled:
 		return _fail("which kinds of members a set has must not matter for saving")
+	# Members can be moved: the third one up to second place, its column
+	# and what the groups entered for it along with it.
+	_type(editor._groups_box.get_child(0).get_child(2), "wandert mit")
+	# Tab in a text field leads down its column, Shift+Tab back up.
+	var upper_field: LineEdit = editor._groups_box.get_child(0).get_child(2)
+	var lower_field: LineEdit = editor._groups_box.get_child(1).get_child(2)
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	upper_field.grab_focus()
+	upper_field.gui_input.emit(tab)
+	if root.gui_get_focus_owner() != lower_field:
+		return _fail("Tab in a group's text field must lead to the same member's field in the next group")
+	tab.shift_pressed = true
+	lower_field.gui_input.emit(tab)
+	if root.gui_get_focus_owner() != upper_field:
+		return _fail("Shift+Tab must lead back up the column")
 	(editor._members_box.get_child(2).get_child(2) as Button).pressed.emit()
+	if editor._columns[1]["name"] != "Flagge" or (editor._members_box.get_child(1).get_child(0) as LineEdit).text != "Flagge":
+		return _fail("moving a member up must swap it with the one above")
+	if (editor._groups_box.get_child(0).get_child(1) as LineEdit).text != "wandert mit" or (editor._header_row.get_child(1) as Label).text != "Flagge":
+		return _fail("a moved member must take its column - heading and entries - with it")
+	if not (editor._members_box.get_child(0).get_child(2) as Button).disabled or not (editor._members_box.get_child(2).get_child(3) as Button).disabled:
+		return _fail("the first member can't move up, the last one can't move down")
+
+	(editor._members_box.get_child(1).get_child(4) as Button).pressed.emit()
 	if editor._columns.size() != 2 or editor._groups_box.get_child(0).get_child_count() != 3:
 		return _fail("removing a member must remove its cell from every group")
+
+	# --- Duplicating: the form becomes a new, unsaved set under its own name ---
+	if editor._duplicate_button.disabled:
+		return _fail("an opened set must be duplicable")
+	editor._duplicate_button.pressed.emit()
+	if editor._picker.selected != 0 or editor._name_edit.text != TEST_SET_NAME + " Kopie":
+		return _fail("duplicating must turn the form into a new set named '... Kopie', got '%s'" % editor._name_edit.text)
+	if not editor._duplicate_button.disabled or not editor._delete_button.disabled:
+		return _fail("an unsaved copy can be neither duplicated nor deleted")
+	if editor._id_for(editor._name_edit.text) == TEST_SET_ID or not FileAccess.file_exists(local_path):
+		return _fail("the copy must get an id of its own and leave the original untouched")
 
 	# --- "Server": needs the right password ---
 	_pick(SetEditorView.NEW_SET_ITEM)

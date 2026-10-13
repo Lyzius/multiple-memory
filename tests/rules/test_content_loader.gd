@@ -36,10 +36,25 @@ func test_rejects_bad_role_content_type(t) -> void:
 	var result: Dictionary = ContentLoader.load_from_file("user://test_bad_role.json")
 	t.expect_eq(result.get("error"), "role_content_type_must_be_image_or_text", "an unknown content_type must be rejected")
 
-func test_rejects_group_missing_a_role_member(t) -> void:
-	_write("user://test_missing_member.json", '{"id":"s","name":"S","roles":[{"id":"image_1","content_type":"image","label":"Bild"},{"id":"text_de","content_type":"text","label":"Text"}],"groups":[{"id":"dog","name":"Hund","members":{"image_1":"🐶"}}]}')
-	var result: Dictionary = ContentLoader.load_from_file("user://test_missing_member.json")
-	t.expect_eq(result.get("error"), "group_missing_role_member", "a group without a member for every declared role must be rejected")
+func test_loads_unfinished_sets_but_only_complete_groups_are_playable(t) -> void:
+	var data: Dictionary = JSON.parse_string(VALID_JSON)
+	data["groups"].append({"id": "cat", "name": "Katze", "members": {"text_de": "Katze"}})
+	_write("user://test_unfinished.json", JSON.stringify(data))
+	var result: Dictionary = ContentLoader.load_from_file("user://test_unfinished.json")
+	t.expect_true(result.has("set"), "a group still missing a member must not keep the set from loading")
+	var set: ContentSet = result["set"]
+	t.expect_eq(set.groups.size(), 2, "the unfinished group must stay part of the set")
+	t.expect_eq(set.playable_groups().size(), 1, "only the complete group must be playable")
+	t.expect_eq(set.playable_groups()[0].id, "dog", "the playable group must be the complete one")
+
+	data["groups"] = []
+	t.expect_eq(ContentLoader.validate(data), "", "a set without any group yet must be storable")
+	t.expect_true(not ContentSet.from_dict(data).is_playable(), "a set without a complete group must not be playable")
+
+func test_rejects_image_member_that_is_not_one_of_the_sets_pictures(t) -> void:
+	var data: Dictionary = JSON.parse_string(VALID_JSON)
+	data["groups"][0]["members"]["image_1"] = "🐶"
+	t.expect_eq(ContentLoader.validate(data), "image_member_must_reference_an_image", "a picture entry must refer to one of the set's pictures")
 
 func test_load_all_skips_malformed_files_without_failing_the_others(t) -> void:
 	var dir_path := "user://content_fixture"

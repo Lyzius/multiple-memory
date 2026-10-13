@@ -57,7 +57,7 @@ func _lobby_extras(room: Room) -> Dictionary:
 		var roles_meta: Array = []
 		for role in set.roles:
 			roles_meta.append({"id": role.id, "content_type": role.content_type, "label": role.label})
-		sets_meta.append({"id": set.id, "name": set.name, "group_count": set.groups.size(), "roles": roles_meta})
+		sets_meta.append({"id": set.id, "name": set.name, "group_count": set.playable_groups().size(), "roles": roles_meta})
 	return {"available_sets": sets_meta, "config": (room as HolidayMemoryRoom).lobby_config()}
 
 ## No reconnect in this MVP: a Partie that lost a player can't be finished,
@@ -161,6 +161,7 @@ func _handle_list_content_sets(peer_id: int) -> void:
 	for set in memory_rooms.get_content_sets():
 		var set_data := set.to_dict()
 		set_data.erase("images")
+		set_data["playable"] = set.is_playable()
 		sets.append(set_data)
 	send(peer_id, {"type": "content_sets", "sets": sets})
 

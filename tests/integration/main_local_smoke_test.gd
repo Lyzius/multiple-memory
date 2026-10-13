@@ -51,9 +51,43 @@ func _run() -> bool:
 		ok = false
 	local_button.pressed.emit()
 
-	if main._lobby.visible or not setup_panel.visible or game_screen.visible:
-		print("FAIL: 'Lokal' must switch to the setup panel")
+	# The start screen stays up for a moment, its title in the loading
+	# state, while the sets to choose from are fetched - then the setup
+	# appears, already filled.
+	if not main._lobby.visible or setup_panel.visible or not main._lobby.screen.is_loading():
+		print("FAIL: after 'Lokal' the start screen must stay up with its title in the loading state")
 		ok = false
+	var deadline := Time.get_ticks_msec() + 5000
+	while not setup_panel.visible and Time.get_ticks_msec() < deadline:
+		await process_frame
+	if main._lobby.visible or not setup_panel.visible or game_screen.visible:
+		print("FAIL: 'Lokal' must lead to the setup panel")
+		ok = false
+	if main.get_node("SetupPanel/ErrorLabel").text != "":
+		print("FAIL: the setup must not open with a message, got '%s'" % main.get_node("SetupPanel/ErrorLabel").text)
+		ok = false
+	# Labels on buttons sit a little lower, for every game (GameTheme).
+	var button_font: Font = start_button.get_theme_font("font")
+	if not (button_font is FontVariation) or (button_font as FontVariation).baseline_offset <= 0.0:
+		print("FAIL: button labels must use the shared, slightly lowered font")
+		ok = false
+	await process_frame
+	# The setup is a box centered on the screen, as high as it gets with
+	# every seat taken: the title does not move with the player count.
+	var title_top: float = setup_panel.get_global_rect().position.y
+	main._player_count_control.select(MemoryRules.MAX_PLAYERS)
+	await process_frame
+	await process_frame
+	var full_rect: Rect2 = setup_panel.get_global_rect()
+	var screen_height: float = main.get_viewport_rect().size.y
+	if absf(full_rect.get_center().y - screen_height / 2.0) > 1.0:
+		print("FAIL: with every seat taken the local setup must sit centered, is at y=%.0f..%.0f" % [full_rect.position.y, full_rect.end.y])
+		ok = false
+	if absf(full_rect.position.y - title_top) > 0.5 or title_top < 20.0:
+		print("FAIL: the local setup's title must stay put whatever the player count (%.0f vs %.0f)" % [title_top, full_rect.position.y])
+		ok = false
+	main._player_count_control.select(MemoryRules.MIN_PLAYERS)
+	await process_frame
 	var test_item := -1
 	for i in range(content_set_option.item_count):
 		if content_set_option.get_item_text(i) == ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME:

@@ -8,14 +8,15 @@ extends RefCounted
 static func request(tree: SceneTree, server_url: String, message: Dictionary) -> Dictionary:
 	return await NetworkRequest.send(tree, server_url, message)
 
-## The server's sets as [{"id": String, "name": String}], or [] if it
-## can't be reached. Names only - get_set() fetches one in full.
+## The server's sets as [{"id": String, "name": String, "playable":
+## bool}], or [] if it can't be reached. Names only - get_set() fetches
+## one in full. A set saved unfinished is not playable yet.
 static func list_sets(tree: SceneTree, server_url: String) -> Array:
 	var reply: Dictionary = await request(tree, server_url, {"type": "list_content_sets"})
 	var sets: Array = []
 	if reply.get("type") == "content_sets":
 		for set_data in reply["sets"]:
-			sets.append({"id": str(set_data.get("id", "")), "name": str(set_data.get("name", ""))})
+			sets.append({"id": str(set_data.get("id", "")), "name": str(set_data.get("name", "")), "playable": bool(set_data.get("playable", true))})
 	return sets
 
 ## One of the server's sets in full, pictures included; null if it can't

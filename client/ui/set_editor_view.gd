@@ -35,6 +35,13 @@ const PICTURE_SIZE := 80
 const EMPTY_PICTURE_HEIGHT := 31
 const EMPTY_PICTURE_TEXT := "+"
 const REMOVE_BUTTON_WIDTH := 32
+## Room around the group list inside its scroll area: a focused field's
+## outline is drawn slightly outside the field, and the scroll area cuts
+## off whatever touches its edge.
+const FOCUS_MARGIN := 3
+## Extra distance between the groups and the scroll bar, once there is one.
+const SCROLLBAR_GAP := 10
+const COPY_NAME_FORMAT := "%s Kopie"
 const MEMBER_TYPE_WIDTH := 150
 ## Height of a member's line - set by its Text/Bild switch
 ## (SegmentedControl: tab height plus the track's padding on both sides).
@@ -91,7 +98,11 @@ var _storage: SegmentedControl
 var _storage_id: String = STORAGE_LOCAL
 var _password_edit: LineEdit
 var _save_button: Button
+var _duplicate_button: Button
 var _delete_button: Button
+var _header_margin: MarginContainer
+var _groups_scroll: ScrollContainer
+var _groups_margin: MarginContainer
 var _status_label: Label
 var _file_dialog: FileDialog
 ## The picture cell the open file dialog is choosing a file for.
@@ -148,17 +159,27 @@ func build_ui() -> void:
 	box.add_child(_add_member_button)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
+	# The headings get the same side margins as the group list below (see
+	# _update_scroll_margins), so they stay above their columns.
+	_header_margin = MarginContainer.new()
+	box.add_child(_header_margin)
 	_header_row = HBoxContainer.new()
 	_header_row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
-	box.add_child(_header_row)
+	_header_margin.add_child(_header_row)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
+	_groups_scroll = ScrollContainer.new()
+	_groups_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_groups_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(_groups_scroll)
+	_groups_margin = MarginContainer.new()
+	_groups_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_groups_margin.add_theme_constant_override("margin_top", FOCUS_MARGIN)
+	_groups_margin.add_theme_constant_override("margin_bottom", FOCUS_MARGIN)
+	_groups_scroll.add_child(_groups_margin)
 	_groups_box = VBoxContainer.new()
-	_groups_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_groups_box)
+	_groups_margin.add_child(_groups_box)
+	_groups_scroll.get_v_scroll_bar().visibility_changed.connect(_update_scroll_margins)
+	_update_scroll_margins()
 
 	_add_spacer(box, SPACER_BEFORE_ADD_BUTTON)
 	var add_group_button := Button.new()
@@ -193,6 +214,11 @@ func build_ui() -> void:
 	_save_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_save_button.pressed.connect(func(): _save())
 	button_row.add_child(_save_button)
+	_duplicate_button = Button.new()
+	_duplicate_button.text = "Duplizieren"
+	_duplicate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_duplicate_button.pressed.connect(_duplicate)
+	button_row.add_child(_duplicate_button)
 	_delete_button = Button.new()
 	_delete_button.text = "Löschen"
 	_delete_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -270,6 +296,7 @@ func _rebuild_picker(select_id: String, select_storage: String) -> void:
 			else:
 				_current = entry
 	_delete_button.disabled = _current.is_empty()
+	_duplicate_button.disabled = _current.is_empty()
 
 func _on_picked(index: int) -> void:
 	_status_label.text = ""
@@ -288,6 +315,33 @@ func _on_picked(index: int) -> void:
 		_status_label.text = ""
 	_load_entry(entry)
 
+## Left and right of the group list: always room for a focused field's
+## outline, and once the list is long enough to scroll, a gap to the
+## scroll bar. The headings above follow, scroll bar included, so they
+## stay above their columns.
+func _update_scroll_margins() -> void:
+	var bar := _groups_scroll.get_v_scroll_bar()
+	var gap: int = SCROLLBAR_GAP if bar.visible else 0
+	var bar_width: int = int(bar.get_combined_minimum_size().x) if bar.visible else 0
+	_groups_margin.add_theme_constant_override("margin_left", FOCUS_MARGIN)
+	_groups_margin.add_theme_constant_override("margin_right", FOCUS_MARGIN + gap)
+	_header_margin.add_theme_constant_override("margin_left", FOCUS_MARGIN)
+	_header_margin.add_theme_constant_override("margin_right", FOCUS_MARGIN + gap + bar_width)
+
+## Turns what is in the form into a new set of its own: nothing is saved
+## yet, the set it came from stays as it is, and "Speichern" stores the
+## copy under its own name.
+func _duplicate() -> void:
+	if _current.is_empty():
+		return
+	_current = {}
+	_picker.select(0)
+	_name_edit.text = COPY_NAME_FORMAT % _name_edit.text.strip_edges()
+	_duplicate_button.disabled = true
+	_delete_button.disabled = true
+	_status_label.text = ""
+	_update_save_enabled()
+
 ## The plain pairs game: one picture and one text per group.
 func _start_new_set() -> void:
 	_current = {}
@@ -302,6 +356,7 @@ func _start_new_set() -> void:
 	for i in range(INITIAL_GROUPS):
 		_add_group()
 	_delete_button.disabled = true
+	_duplicate_button.disabled = true
 
 func _load_entry(entry: Dictionary) -> void:
 	_current = entry
@@ -309,6 +364,7 @@ func _load_entry(entry: Dictionary) -> void:
 	_name_edit.text = set.name
 	_storage.select(entry["storage"])
 	_delete_button.disabled = false
+	_duplicate_button.disabled = false
 
 	var columns: Array = []
 	for role in set.roles:
@@ -353,6 +409,19 @@ func _remove_member(column: Dictionary) -> void:
 		var cell: Control = row.get_child(index)
 		row.remove_child(cell)
 		cell.queue_free()
+	_rebuild_members()
+
+## One place up (-1) or down (+1) in the list - and with it one column to
+## the left or right in every group, entries included.
+func _move_member(column: Dictionary, direction: int) -> void:
+	var index: int = _columns.find(column)
+	var target: int = index + direction
+	if index == -1 or target < 0 or target >= _columns.size():
+		return
+	_columns.remove_at(index)
+	_columns.insert(target, column)
+	for row in _groups_box.get_children():
+		row.move_child(row.get_child(index), target)
 	_rebuild_members()
 
 ## Picture <-> text. What the groups had entered for this member can't be
@@ -420,6 +489,15 @@ func _rebuild_members() -> void:
 		type_switch.select(column["type"])
 		type_switch.selected.connect(func(content_type): _set_member_type(column, content_type))
 		row.add_child(type_switch)
+
+		for direction in [-1, 1]:
+			var move_button := Button.new()
+			move_button.text = "▲" if direction < 0 else "▼"
+			move_button.tooltip_text = "Nach oben" if direction < 0 else "Nach unten"
+			move_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
+			move_button.disabled = i + direction < 0 or i + direction >= _columns.size()
+			move_button.pressed.connect(func(): _move_member(column, direction))
+			row.add_child(move_button)
 
 		var remove_button := Button.new()
 		remove_button.text = "✕"
@@ -518,10 +596,29 @@ func _make_cell(column: Dictionary) -> Control:
 		var field := LineEdit.new()
 		field.placeholder_text = "Text"
 		field.text_changed.connect(func(_new_text: String): _update_save_enabled())
+		field.gui_input.connect(func(event: InputEvent): _on_field_input(field, event))
 		cell = field
 	_size_like_cell(cell, column)
 	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return cell
+
+## Tab in a group's text field leads down its column - to the same
+## member's field in the next group (Shift+Tab: the previous one) - the
+## way such a list is typically filled in. From the last group on, Tab
+## moves on as it does everywhere else.
+func _on_field_input(field: LineEdit, event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.keycode != KEY_TAB:
+		return
+	var row: Node = field.get_parent()
+	var target_row: int = row.get_index() + (-1 if key.shift_pressed else 1)
+	if target_row < 0 or target_row >= _groups_box.get_child_count():
+		return
+	var target := _groups_box.get_child(target_row).get_child(field.get_index()) as LineEdit
+	if target == null:
+		return
+	target.grab_focus()
+	field.accept_event()
 
 ## Picture columns are fixed-width, text columns share what is left.
 func _size_like_cell(control: Control, column: Dictionary) -> void:
@@ -559,11 +656,12 @@ func _on_storage_selected(id) -> void:
 	_password_edit.visible = id == STORAGE_SERVER
 	_update_save_enabled()
 
-## "Speichern" is clickable as soon as the set has a name and one complete
-## group - nothing else is asked for. What is still missing is deliberately
-## not spelled out anywhere - no message, no tooltip; the greyed-out button
-## is the whole feedback. The one exception is a technical limit nobody
-## could guess: pictures that together are too large to store.
+## "Speichern" is clickable as soon as the set has a name - nothing else
+## is asked for, a set can be saved at any stage and finished later. No
+## message, no tooltip; the greyed-out button is the whole feedback. The
+## one other thing that blocks saving is a technical limit nobody could
+## guess, and that is spelled out the moment it is crossed: pictures that
+## together are too large to store.
 func _update_save_enabled() -> void:
 	if _save_button == null:
 		return
@@ -574,19 +672,18 @@ func _update_save_enabled() -> void:
 		if row.get_child_count() != _columns.size() + 1:
 			return
 	var built := _build_set()
-	_save_button.disabled = not built.has("set")
+	_save_button.disabled = built.has("error")
 	if built.get("error", "") == PICTURES_TOO_LARGE:
 		_status_label.text = _readable(PICTURES_TOO_LARGE)
 	elif _status_label.text == _readable(PICTURES_TOO_LARGE):
 		_status_label.text = ""
 
-## The set as the form describes it: every group that has an entry for
-## each member; rows still missing something are left out. Returns
-## {"set": ContentSet} or {"error": String} if it can't be saved yet.
+## The set as the form describes it: every group with at least one entry,
+## unfinished ones included (those are kept, but not played - see
+## ContentSet.playable_groups()); rows left completely empty are dropped.
+## Returns {"set": ContentSet} or {"error": String} if it can't be saved.
 func _build_set() -> Dictionary:
 	var set_name: String = _name_edit.text.strip_edges()
-	if set_name == "":
-		return {"error": "name_missing"}
 
 	var groups: Array[ContentGroup] = []
 	var images: Dictionary = {}
@@ -614,16 +711,18 @@ func _build_set() -> Dictionary:
 				if group_name == "":
 					group_name = text_value
 			filled += 1
-		if filled < _columns.size():
-			continue  # an untouched or unfinished row is not part of the set
+		if filled == 0:
+			continue  # an untouched row is not part of the set
 		for image_id in group_images:
 			images[image_id] = group_images[image_id]
 			images_size += str(group_images[image_id]["data"]).length()
 		groups.append(ContentGroup.new(group_id, group_name, members))
-	if groups.is_empty():
-		return {"error": "no_complete_group"}
+	# Checked before the name: how many pictures fit should show while
+	# they are being added, named set or not.
 	if images_size > ContentLoader.MAX_SET_IMAGES_BASE64:
 		return {"error": PICTURES_TOO_LARGE}
+	if set_name == "":
+		return {"error": "name_missing"}
 
 	var roles: Array[ContentRole] = []
 	for i in range(_columns.size()):
@@ -656,9 +755,9 @@ func _is_id_taken(id: String) -> bool:
 # ---------------------------------------------------------------------------
 
 ## A successful save leads straight back to where the editor was opened
-## from (closed). An incomplete form can't get here through the button
-## (see _update_save_enabled()); what can still go wrong is the server
-## refusing, and that keeps the form open with the reason.
+## from (closed). A form that can't be saved can't get here through the
+## button (see _update_save_enabled()); what can still go wrong is the
+## server refusing, and that keeps the form open with the reason.
 func _save() -> void:
 	var built := _build_set()
 	if built.has("error"):
