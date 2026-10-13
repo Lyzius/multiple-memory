@@ -45,7 +45,7 @@ func _run() -> bool:
 		ok = false
 
 	# "Lokal" next to "Lobby erstellen" leads to the hotseat setup.
-	var local_button: Button = main._lobby.screen._alternative_buttons[OnlineLobbyView.MODE_LOCAL]
+	var local_button: Button = main._lobby.screen._alternative_buttons[MemoryLobbyView.MODE_LOCAL]
 	if not local_button.visible:
 		print("FAIL: 'Lokal' must be offered next to 'Lobby erstellen'")
 		ok = false
@@ -92,9 +92,9 @@ func _run() -> bool:
 		ok = false
 
 	var controller: LocalGameController = main._controller
-	var state: GameState = controller.state
+	var state: MemoryGameState = controller.state
 
-	var first_card: CardView = board_view.card_at(0)
+	var first_card: MemoryCardView = board_view.card_at(0)
 	if first_card.text != "?":
 		print("FAIL: a freshly dealt card must start face down")
 		ok = false
@@ -119,7 +119,7 @@ func _run() -> bool:
 		if card.group_id != mismatch_group:
 			mismatch_position = card.position
 			break
-	var second_card: CardView = board_view.card_at(mismatch_position)
+	var second_card: MemoryCardView = board_view.card_at(mismatch_position)
 	second_card.pressed.emit()
 	await create_timer(0.3).timeout  # let its own flip animation finish
 
@@ -133,7 +133,7 @@ func _run() -> bool:
 		ok = false
 
 	# Play the rest of the game through the real UI (click -> signal ->
-	# Rules -> event -> board/player bar), not through the Game Core API
+	# MemoryRules -> event -> board/player bar), not through the Game Core API
 	# directly. Whoever is on turn now (the miss above already passed it to
 	# the other player) sweeps every group, since a match always keeps the
 	# turn with the same player.
@@ -146,7 +146,7 @@ func _run() -> bool:
 
 	for group_id in positions_by_group:
 		for pos in positions_by_group[group_id]:
-			var card_view: CardView = board_view.card_at(pos)
+			var card_view: MemoryCardView = board_view.card_at(pos)
 			if not card_view.disabled:
 				card_view.pressed.emit()
 				await create_timer(0.3).timeout
@@ -155,7 +155,7 @@ func _run() -> bool:
 	var pictures := 0
 	var texts := 0
 	for card in state.cards:
-		var shown: CardView = board_view.card_at(card.position)
+		var shown: MemoryCardView = board_view.card_at(card.position)
 		if card.content_type == ContentRole.TYPE_IMAGE:
 			pictures += 1 if shown.picture() != null and shown.text == "" else 0
 		else:
@@ -181,7 +181,7 @@ func _run() -> bool:
 	if game_screen.end_dialog != null:
 		print("FAIL: 'play again' must close the end-of-game dialog and start a fresh game")
 		ok = false
-	if main._controller.state.phase != GameState.Phase.PLAYING:
+	if main._controller.state.phase != MemoryGameState.Phase.PLAYING:
 		print("FAIL: 'play again' must leave the game in the PLAYING phase")
 		ok = false
 	if board_view.card_at(0).text != "?":

@@ -1,9 +1,9 @@
 ## Server-side tests without sockets - HolidayMemoryRoomManager is plain RefCounted,
-## no GameServer/WebSocket involved.
+## no MemoryGameServer/WebSocket involved.
 extends RefCounted
 
 func _manager() -> HolidayMemoryRoomManager:
-	return HolidayMemoryRoomManager.new([TestHelpers.animal_set_pairs()])
+	return HolidayMemoryRoomManager.new([MemoryTestHelpers.animal_set_pairs()])
 
 func test_create_room_generates_a_valid_join_code(t) -> void:
 	var manager := _manager()
@@ -33,7 +33,7 @@ func test_join_room_rejects_unknown_room(t) -> void:
 func test_join_room_rejects_when_full(t) -> void:
 	var manager := _manager()
 	var room := manager.create_room(1, "Alice", 0)
-	for i in range(2, Rules.MAX_PLAYERS + 1):
+	for i in range(2, MemoryRules.MAX_PLAYERS + 1):
 		manager.join_room(room.id, i, "Player%d" % i, 1)
 	var result := manager.join_room(room.id, 999, "OneTooMany", 3)
 	t.expect_eq(result.get("error"), "room_full", "joining a full room must fail")

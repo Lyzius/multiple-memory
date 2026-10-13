@@ -1,7 +1,7 @@
 ## Fixture content for rule tests. Deliberately tiny and hard-coded so test
 ## expectations can be reasoned about by hand - unrelated to the real
 ## project-bundled content sets added in a later phase.
-class_name TestHelpers
+class_name MemoryTestHelpers
 extends RefCounted
 
 ## 4 groups, 2 active roles (1 image + 1 text) -> group_size 2.
@@ -45,15 +45,15 @@ static func image_only_set() -> ContentSet:
 
 ## Starts a 2-player pairs game with a fixed seed, for tests that need a
 ## ready-to-play state without exercising start_game() itself.
-static func start_pairs_game(seed: int = 1) -> GameState:
+static func start_pairs_game(seed: int = 1) -> MemoryGameState:
 	var set := animal_set_pairs()
-	var result: Dictionary = Rules.start_game(set, ["image_1", "text_de"], {"mode": "all"}, [1, 2], {1: "Alice", 2: "Bob"}, seed)
+	var result: Dictionary = MemoryRules.start_game(set, ["image_1", "text_de"], {"mode": "all"}, [1, 2], {1: "Alice", 2: "Bob"}, seed)
 	return result["state"]
 
 ## Finds the single pending-free turn needed to flip a specific group_id's
 ## cards together, regardless of where the shuffle put them. Returns the
 ## positions of the cards that belong to `group_id`.
-static func positions_of_group(state: GameState, group_id: String) -> Array[int]:
+static func positions_of_group(state: MemoryGameState, group_id: String) -> Array[int]:
 	var positions: Array[int] = []
 	for c in state.cards:
 		if c.group_id == group_id:

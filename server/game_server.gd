@@ -3,7 +3,7 @@
 ## HolidayMemoryRoom's (addons/holiday_memory). This is what lies between:
 ## which message leads to which call on a room, what goes back to whom,
 ## and the server's catalog of memory sets.
-class_name GameServer
+class_name MemoryGameServer
 extends LobbyServer
 
 ## room_manager, as what it is here.

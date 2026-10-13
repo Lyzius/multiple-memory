@@ -2,7 +2,7 @@
 ## screen is concerned (state, event_emitted, flip_card()), so client/main.gd
 ## drives its board/player bar/end dialog off either without caring which
 ## one it has. The difference: everything happens over the wire instead of
-## calling Rules directly.
+## calling MemoryRules directly.
 ##
 ## Connecting and the lobby (creating/joining a room, who is in it) are the
 ## shared LobbyClient's (addons/shared); this adds Holiday Memory's own
@@ -10,19 +10,19 @@
 ##
 ## flip_card() can only ever answer asynchronously here (server
 ## round-trip): a rejection arrives later via action_rejected.
-class_name NetworkGameController
+class_name MemoryNetworkController
 extends LobbyClient
 
 ## A fresh Partie began - state is already set; its start events follow via
 ## event_emitted right after.
 signal game_started
-signal event_emitted(event: GameEvent)
+signal event_emitted(event: MemoryEvent)
 ## Progress of the consensus "Noch ein Spiel" vote on the end dialog.
 signal advance_votes_updated(count: int, total: int)
 
 ## null while no Partie is running (lobby stage). Hidden cards carry no
 ## content here - the server strips it (HolidayMemoryStateFilter).
-var state: GameState
+var state: MemoryGameState
 ## The pictures of the set in play (ContentSet.images) - sent by the server
 ## once, right before a Partie starts.
 var images: Dictionary = {}
@@ -62,15 +62,15 @@ func _on_game_message(message_type: String, data: Dictionary) -> void:
 		"game_assets":
 			images = data.get("images", {})
 		"game_started":
-			state = GameState.from_dict(data["state"])
+			state = MemoryGameState.from_dict(data["state"])
 			game_started.emit()
 			_emit_events(data["events"])
 		"state_update":
-			state = GameState.from_dict(data["state"])
+			state = MemoryGameState.from_dict(data["state"])
 			_emit_events(data["events"])
 		"advance_update":
 			advance_votes_updated.emit(int(data["count"]), int(data["total"]))
 
 func _emit_events(events_data: Array) -> void:
 	for e in events_data:
-		event_emitted.emit(GameEvent.from_dict(e))
+		event_emitted.emit(MemoryEvent.from_dict(e))

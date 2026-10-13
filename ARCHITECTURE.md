@@ -12,7 +12,7 @@ addons/shared/          Allgemein    - alles Spielunabhängige: Rng/Action-Basis
                                        GameScreen mit PlayerBar + EndGameDialog, ...), Deploy-Skripte
 addons/holiday_memory/  Spiel        - Game Core (reines GDScript, RefCounted), State-Filter,
                                        HolidayMemoryRoom/-RoomManager, und ui/: das Spielfeld
-                                       (BoardView/CardView) - der einzige Teil eines Bildschirms,
+                                       (BoardView/MemoryCardView) - der einzige Teil eines Bildschirms,
                                        der dem Spiel selbst gehört
 client/                  Verknüpfung  - füllt die Leerstellen des Designs mit dem Spiel:
                                        welches Event welche Anzeige ändert, was in Spielerleiste
@@ -32,7 +32,7 @@ geteilter Code (auch von Color Party genutzt); `addons/holiday_memory` ist
 dieses Spiels eigener, alleiniger Game Core (keine lokale Kopie, keine
 Referenz - der einzige Ort, an dem dieser Code existiert). Referenzen
 laufen überall nur über Godots globale `class_name`-Auflösung
-(`GameState`, `Rules`, `Card`, `SeededRng`, `NetworkProtocol`, ...), nie
+(`MemoryGameState`, `MemoryRules`, `MemoryCard`, `SeededRng`, `NetworkProtocol`, ...), nie
 über `res://`-Pfade - der Code in diesem Repo weiß nicht, dass die Klassen
 aus einem Submodule kommen.
 
@@ -40,7 +40,7 @@ Wichtige Falle, auf die es bereits einmal hinauslief: Ein Submodule hängt
 immer ein **ganzes** Repository ein. Lägen die Game Cores mehrerer Spiele
 im selben Repo, würde das Einhängen eines Spiels automatisch auch die
 Klassen des anderen mit einhängen - und beide Spiele verwenden aus
-Konvention dieselben Namen (`Card`, `Rules`, `GameState`, ...), was zu
+Konvention dieselben Namen (`MemoryCard`, `MemoryRules`, `MemoryGameState`, ...), was zu
 einer projektweiten `class_name`-Kollision in Godot führt. Deshalb ist
 `addons/holiday_memory` ein eigenes Repository, nicht Teil desselben Repos
 wie Color Partys Game Core.
@@ -48,39 +48,39 @@ wie Color Partys Game Core.
 ## Datenfluss
 
 ```
-GameState + PlayerAction
+MemoryGameState + PlayerAction
         ↓
-   Rules.validate()   -- rein lesend, gibt "" oder einen Fehlercode zurück
+   MemoryRules.validate()   -- rein lesend, gibt "" oder einen Fehlercode zurück
         ↓
-   Rules.apply()      -- mutiert den GameState in place, gibt Array[GameEvent] zurück
+   MemoryRules.apply()      -- mutiert den MemoryGameState in place, gibt Array[MemoryEvent] zurück
         ↓
-GameState (mutiert) + Events
+MemoryGameState (mutiert) + Events
 ```
 
 Der Ablauf ist überall identisch - im lokalen Spiel, auf dem Server und in
 Tests. Eine ungültige Action wird von `validate()` abgelehnt, bevor
-`apply()` überhaupt aufgerufen wird, und verändert den GameState nicht.
+`apply()` überhaupt aufgerufen wird, und verändert den MemoryGameState nicht.
 
-## GameState (`addons/holiday_memory/game_state.gd`)
+## MemoryGameState (`addons/holiday_memory/game_state.gd`)
 
 Beschreibt eine einzelne Partie (immer genau ein Durchgang) vollständig:
 
-* `cards: Array[Card]` - alle Kärtchen, Index = feste Rasterposition
+* `cards: Array[MemoryCard]` - alle Kärtchen, Index = feste Rasterposition
 * `pending_positions: Array[int]` - in der laufenden, noch nicht
   aufgelösten Zugsequenz aufgedeckte Positionen
-* `players: Array[PlayerState]`, `turn_order`, `current_player_index`
+* `players: Array[MemoryPlayerState]`, `turn_order`, `current_player_index`
 * `group_size: int` - für die ganze Partie fix, ergibt sich aus der Anzahl
   der vom Host aktivierten Content-Rollen (siehe unten)
-* `phase: GameState.Phase` - `PLAYING` oder `FINISHED`
+* `phase: MemoryGameState.Phase` - `PLAYING` oder `FINISHED`
 
 `to_dict()` / `from_dict()` serialisieren den vollständigen Zustand
 (inklusive noch verdeckter Kärtcheninhalte) verlustfrei zu/aus reinen
 Dictionaries/Arrays - geeignet für Savegames, Debugging und als Grundlage
 für die später folgende Netzwerk-Sichtbarkeitsfilterung. Das `rng`-Feld wird
-bewusst nicht serialisiert: Nach `Rules.start_game()` liest `apply()` nie
+bewusst nicht serialisiert: Nach `MemoryRules.start_game()` liest `apply()` nie
 wieder Zufall.
 
-## Card (`addons/holiday_memory/card.gd`)
+## MemoryCard (`addons/holiday_memory/card.gd`)
 
 Ein Kärtchen bewegt sich nie - `position` ist daher für die ganze Partie ein
 stabiler Identifier, nicht nur eine Platzierung. Zustand ist einer von
@@ -108,9 +108,9 @@ Der Host wählt in der Lobby:
 3. wie viele/welche Gruppen teilnehmen (`"all"`, `"random_count"` oder
    `"manual"`).
 
-`Rules.start_game()` validiert diese Auswahl (Bilder, Texte oder beides
+`MemoryRules.start_game()` validiert diese Auswahl (Bilder, Texte oder beides
 gemischt - eine bestimmte Mischung ist nicht vorgeschrieben) und baut daraus die
-tatsächlichen `Card`-Instanzen.
+tatsächlichen `MemoryCard`-Instanzen.
 
 ## Content-Autorenformat (`addons/holiday_memory/content_loader.gd`)
 
@@ -129,18 +129,18 @@ ganze Content-Bibliothek verworfen.
 Nur eine spielinterne Action: `FlipCardAction(player_id, position)`.
 
 `START_GAME` ist bewusst **keine** `GameAction`-Subklasse, sondern der
-statische Aufruf `Rules.start_game(set, active_role_ids, group_selection,
+statische Aufruf `MemoryRules.start_game(set, active_role_ids, group_selection,
 player_ids, player_names, seed)` - es gibt keinen Vorgängerzustand, den
 `validate()`/`apply()` sinnvoll prüfen könnten.
 
 Das Auflösen einer vollen oder verfehlten Gruppe ist **automatisch** in
-`Rules.apply()` erkannt, sobald `pending_positions.size() == group_size` -
+`MemoryRules.apply()` erkannt, sobald `pending_positions.size() == group_size` -
 keine eigene Action dafür.
 
 ## Events (`addons/holiday_memory/events/`)
 
 `GameStartedEvent`, `CardFlippedEvent`, `GroupCompletedEvent`,
-`CardsHiddenAgainEvent`, `TurnChangedEvent`, `ScoreChangedEvent`,
+`CardsHiddenAgainEvent`, `MemoryTurnChangedEvent`, `ScoreChangedEvent`,
 `GameFinishedEvent`. Beschreiben, was passiert ist, nicht warum - der
 spätere Client leitet daraus Animationen ab, ohne selbst Regeln zu kennen.
 
@@ -167,22 +167,22 @@ Punktegleichstand am Spielende gibt es mehrere Sieger (`winner_ids`).
 ## Server (`server/`, `addons/holiday_memory/server/`)
 
 ```
-Client ──{"type":"action", "position": N}──▶ GameServer
+Client ──{"type":"action", "position": N}──▶ MemoryGameServer
                                                  │
                                        RoomManager.find_room_for_peer()
                                                  │
                                         Room.try_flip_card(peer_id, N)
                                                  │
-                                 Rules.validate() / Rules.apply()  (derselbe Code wie lokal)
+                                 MemoryRules.validate() / MemoryRules.apply()  (derselbe Code wie lokal)
                                                  │
                                  HolidayMemoryStateFilter.filter_hidden_cards()
                                                  │
-Client ◀──{"type":"state_update", "state":..., "events":...}── GameServer (an alle im Room)
+Client ◀──{"type":"state_update", "state":..., "events":...}── MemoryGameServer (an alle im Room)
 ```
 
 * `addons/holiday_memory/state_filter.gd` (`HolidayMemoryStateFilter`,
   liegt im Spielpaket wie Color Partys `ColorPartyStateFilter`) - die einzige
-  Stelle, die `GameState.to_dict()`/`Card.to_dict()`s volle Wahrheit vor
+  Stelle, die `MemoryGameState.to_dict()`/`MemoryCard.to_dict()`s volle Wahrheit vor
   dem Versand kürzt: jedes Kärtchen mit `state == STATE_HIDDEN` verliert
   `content_type`/`content_ref`/`group_id` (Entwicklungsauftrag §26). Da
   kein Kärtchen einem Spieler privat gehört, ist diese gefilterte Sicht
@@ -201,7 +201,7 @@ Client ◀──{"type":"state_update", "state":..., "events":...}── GameSer
   (`HolidayMemoryRoomManager`, erweitert das allgemeine `RoomManager`) -
   verwaltet `room_id -> Room`; die kurzen, vorlesbaren Join-Codes
   (Alphabet ohne 0/O/1/I) kommen aus der Basisklasse.
-* `server/game_server.gd` (`GameServer`) - erweitert `LobbyServer` aus
+* `server/game_server.gd` (`MemoryGameServer`) - erweitert `LobbyServer` aus
   `addons/shared`. Sockets (`TCPServer` + `WebSocketPeer.accept_stream()`
   pro Verbindung, kein High-Level-RPC), Raum erstellen/beitreten und das
   Verteilen der Spielerliste kommen von dort; hier steht nur, was Holiday
@@ -222,7 +222,7 @@ dokumentiert das selbst als "funktioniert grundlegend, aber
 überarbeitungsbedürftig" - für dieses MVP erst recht kein Ziel). Verlässt
 ein Spieler eine laufende Partie, bricht der Server sie deshalb ab
 (`HolidayMemoryRoom.abort_game()`) und schickt alle Verbliebenen per
-`lobby_update` zurück in den Warteraum - der GameState würde sonst für
+`lobby_update` zurück in den Warteraum - der MemoryGameState würde sonst für
 immer auf den fehlenden Spieler warten.
 
 ## Tests (`tests/`)
@@ -232,7 +232,7 @@ Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
 `tests/test_runner.gd` als `SceneTree`-Skript, siehe README.
 
 * `tests/rules/test_game_setup.gd` - Validierung und Determinismus von
-  `Rules.start_game()` (Spieleranzahl, Gruppenauswahl-Modi,
+  `MemoryRules.start_game()` (Spieleranzahl, Gruppenauswahl-Modi,
   Seed-Reproduzierbarkeit)
 * `tests/rules/test_turn_flow.gd` - Flip-Validierung, Treffer/Fehlversuch,
   insbesondere der Teiltreffer-bei-Gruppengröße-3-Fall
@@ -254,7 +254,7 @@ Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
   Set-Editor real: Unlock-Kombination, Gruppe anlegen, Speichern, Datei
   existiert und ist wieder ladbar, Aufräumen danach.
 * `tests/integration/main_online_smoke_test.gd` - End-to-End: ein echter
-  `GameServer` auf einem lokalen Port und zwei Instanzen von `main.tscn`,
+  `MemoryGameServer` auf einem lokalen Port und zwei Instanzen von `main.tscn`,
   die über echte WebSockets nur über die UI gesteuert werden (Lobby
   erstellen/beitreten, Start, komplette Partie, Abstimmung "Noch ein
   Spiel", ein Spieler verlässt das Spiel). Läuft auf dem echten Frame-Loop
@@ -269,14 +269,14 @@ Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
 ## Client (`client/`, `networking/client/`)
 
 ```
-OnlineLobbyView ──▶ LobbyScreen (addons/shared)       Startscreen + Warteraum
+MemoryLobbyView ──▶ LobbyScreen (addons/shared)       Startscreen + Warteraum
       │
-      ├─ NetworkGameController ◀──WebSocket──▶ GameServer
+      ├─ MemoryNetworkController ◀──WebSocket──▶ MemoryGameServer
       │
 main.gd ──▶ GameScreen (addons/shared)                 Spielerleiste, Spielende-Dialog, Layout
       │        └─ board_slot ◀── BoardView (addons/holiday_memory/ui)
       │
-      ├─ LocalGameController ──▶ Rules                 Hotseat ohne Netzwerk
+      ├─ LocalGameController ──▶ MemoryRules                 Hotseat ohne Netzwerk
       └─ SetEditorView                                 Sets anlegen (nur Windows-App)
 ```
 
@@ -307,15 +307,15 @@ wer hervorgehoben ist.
 `networking/client/network_game_controller.gd` (erweitert `LobbyClient` aus
 `addons/shared`, der Verbinden und Lobby mitbringt) ist das Online-Gegenstück zu
 `client/local/local_game_controller.gd`: gleiche Form zum Spielbildschirm
-hin (`state`, `event_emitted`, `flip_card()`), nur dass der eine `Rules`
+hin (`state`, `event_emitted`, `flip_card()`), nur dass der eine `MemoryRules`
 direkt aufruft und beim anderen Züge an den Server gehen und dessen Antwort
 (gefilterter State + Events) zurückkommt. Online zusätzlich: geklickt wird
 nur, wenn man selbst am Zug ist, "Noch ein Spiel" ist eine Stimme (Zähler
 n/N im Dialog), und während einer Partie bleibt die Lobby samt Verbindung
 nur versteckt, damit danach alle wieder im selben Warteraum stehen.
 
-Farbe ist rein eine Client-Angelegenheit (nicht Teil von `PlayerState`/
-`GameState`) - sie hat keine Spielregel-Bedeutung, nur Anzeigewert, und
+Farbe ist rein eine Client-Angelegenheit (nicht Teil von `MemoryPlayerState`/
+`MemoryGameState`) - sie hat keine Spielregel-Bedeutung, nur Anzeigewert, und
 wird wie in `Room.player_colors` als Index in `GameColors.PLAYER_COLORS`
 geführt.
 
@@ -351,7 +351,7 @@ keine zweite Content-Pipeline.
   Room (`HolidayMemoryRoom._custom_set`) - es landet nie im Katalog.
 * **Server:** der Editor öffnet eine eigene kurze Verbindung und schickt
   `save_content_set`/`delete_content_set` mit dem Server-Passwort.
-  `GameServer` prüft Passwort und Set, schreibt es nach
+  `MemoryGameServer` prüft Passwort und Set, schreibt es nach
   `user://server_content/` (überlebt Neustarts und Deploys) und nimmt es
   in den Katalog auf, den sich alle Rooms teilen - offene Lobbys sehen es
   sofort. `list_content_sets` liefert den Katalog (ohne Passwort; Set-Inhalte

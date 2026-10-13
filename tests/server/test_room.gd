@@ -1,12 +1,12 @@
-## Server-side tests without sockets - HolidayMemoryRoom wraps Rules.start_game()/
-## validate()/apply() directly, no GameServer/WebSocket involved.
+## Server-side tests without sockets - HolidayMemoryRoom wraps MemoryRules.start_game()/
+## validate()/apply() directly, no MemoryGameServer/WebSocket involved.
 extends RefCounted
 
 ## HolidayMemoryRoom's constructor does not add the host as a player - only
 ## HolidayMemoryRoomManager.create_room() does that, via its own explicit add_player()
 ## call. Tests that build a HolidayMemoryRoom directly must do the same.
 func _room() -> HolidayMemoryRoom:
-	var room := HolidayMemoryRoom.new("ABCDE", 1, [TestHelpers.animal_set_pairs()])
+	var room := HolidayMemoryRoom.new("ABCDE", 1, [MemoryTestHelpers.animal_set_pairs()])
 	room.add_player(1, "Alice", 0)
 	return room
 
@@ -55,7 +55,7 @@ func test_start_uses_the_default_config_and_builds_a_game_state(t) -> void:
 	var result := room.start(1, 42)
 	t.expect_true(result.has("state"), "starting with the default (first set, all roles/groups) config must succeed")
 	t.expect_true(room.started, "the room must be marked started")
-	t.expect_eq(room.game_state, result["state"], "the room must keep the started GameState")
+	t.expect_eq(room.game_state, result["state"], "the room must keep the started MemoryGameState")
 
 func test_try_flip_card_before_start_is_rejected(t) -> void:
 	var room := _room()
@@ -71,7 +71,7 @@ func test_try_flip_card_wraps_rules_validate_and_apply(t) -> void:
 	var other: int = 2 if starter == 1 else 1
 
 	var wrong_player_result := room.try_flip_card(other, 0)
-	t.expect_eq(wrong_player_result.get("error"), "not_your_turn", "HolidayMemoryRoom must surface Rules.validate()'s rejection reason")
+	t.expect_eq(wrong_player_result.get("error"), "not_your_turn", "HolidayMemoryRoom must surface MemoryRules.validate()'s rejection reason")
 
 	var ok_result := room.try_flip_card(starter, 0)
 	t.expect_true(ok_result.has("events"), "a legal flip must succeed and return events")
@@ -100,7 +100,7 @@ func test_play_again_needs_every_players_vote(t) -> void:
 	var room := _room()
 	room.add_player(2, "Bob", 1)
 	room.start(1, 1)
-	room.game_state.phase = GameState.Phase.FINISHED
+	room.game_state.phase = MemoryGameState.Phase.FINISHED
 
 	t.expect_eq(room.vote_play_again(2), "", "any player may vote once the game is finished, not only the host")
 	t.expect_eq(room.play_again_count(), 1, "")
@@ -118,7 +118,7 @@ func test_a_leaving_player_no_longer_blocks_the_vote(t) -> void:
 	room.add_player(2, "Bob", 1)
 	room.add_player(3, "Carol", 2)
 	room.start(1, 1)
-	room.game_state.phase = GameState.Phase.FINISHED
+	room.game_state.phase = MemoryGameState.Phase.FINISHED
 	room.vote_play_again(1)
 	room.vote_play_again(3)
 	room.remove_player(2)
@@ -144,11 +144,11 @@ func test_return_to_lobby_resets_started_flag_and_keeps_players(t) -> void:
 	t.expect_eq(room.player_order, [1, 2], "returning to the lobby must keep every player")
 
 func test_a_host_can_bring_a_set_of_their_own_for_this_room_only(t) -> void:
-	var catalog: Array[ContentSet] = [TestHelpers.animal_set_pairs()]
+	var catalog: Array[ContentSet] = [MemoryTestHelpers.animal_set_pairs()]
 	var room := HolidayMemoryRoom.new("ABCDE", 1, catalog)
 	room.add_player(1, "Alice", 0)
 	room.add_player(2, "Bob", 1)
-	var own_set := TestHelpers.animal_set_triples()
+	var own_set := MemoryTestHelpers.animal_set_triples()
 
 	var error := room.configure(1, "", ["image_1", "image_2", "text_de"], {"mode": "all"}, own_set)
 	t.expect_eq(error, "", "a host-supplied set must be accepted without being in the catalog")
@@ -159,7 +159,7 @@ func test_a_host_can_bring_a_set_of_their_own_for_this_room_only(t) -> void:
 
 func test_picking_a_catalog_set_again_drops_the_hosts_own_set(t) -> void:
 	var room := _room()
-	room.configure(1, "", ["image_1", "image_2", "text_de"], {"mode": "all"}, TestHelpers.animal_set_triples())
+	room.configure(1, "", ["image_1", "image_2", "text_de"], {"mode": "all"}, MemoryTestHelpers.animal_set_triples())
 	room.configure(1, "animals_pairs", ["image_1", "text_de"], {"mode": "all"})
 	t.expect_eq(room.lobby_config()["content_set_id"], "animals_pairs", "")
 	t.expect_eq(room.configure(1, "animals_triples", ["image_1", "image_2", "text_de"], {"mode": "all"}), "unknown_content_set", "the dropped set must no longer be selectable by id")

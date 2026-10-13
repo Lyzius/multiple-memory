@@ -1,19 +1,19 @@
-## Root of the client. Starts on the online start screen (OnlineLobbyView)
+## Root of the client. Starts on the online start screen (MemoryLobbyView)
 ## and switches between it, the game screen, and - for hotseat play on one
 ## device - the local setup screen and the content-set editor.
 ##
 ## This app only connects two things it does not own: the shared design
 ## from addons/shared (LobbyScreen, GameScreen with its PlayerBar and
 ## EndGameDialog, GameColors, PlayerColorPicker, ...) and the game from
-## addons/holiday_memory (Rules, events, and BoardView - the board is the
+## addons/holiday_memory (MemoryRules, events, and BoardView - the board is the
 ## one part of the playing screen that is the game's own). What lives here
 ## is the wiring: which Game Core event leads to which update, and what
 ## Holiday Memory writes into the shared components' blanks (the score
 ## line, the ranking).
 ##
 ## The game screen is the same for both ways to play - it talks to
-## whichever controller is active (LocalGameController calls Rules
-## directly, NetworkGameController asks the server; same events either way).
+## whichever controller is active (LocalGameController calls MemoryRules
+## directly, MemoryNetworkController asks the server; same events either way).
 extends Control
 
 # How long a missed set of cards stays face-up before flipping back, so the
@@ -34,8 +34,8 @@ const BOARD_SIDE_MARGIN := 16
 var _controller
 var _local_controller: LocalGameController
 ## null while playing locally.
-var _online: NetworkGameController
-var _lobby: OnlineLobbyView
+var _online: MemoryNetworkController
+var _lobby: MemoryLobbyView
 var _game_screen: GameScreen
 var _board_view: BoardView
 var _set_editor: SetEditorView
@@ -75,7 +75,7 @@ func _ready() -> void:
 	# On a narrow, upright screen the board uses fewer columns.
 	_game_screen.resized.connect(_fit_board)
 
-	_lobby = OnlineLobbyView.new()
+	_lobby = MemoryLobbyView.new()
 	_lobby.build_ui()
 	_lobby.game_started.connect(_on_online_game_started)
 	_lobby.back_in_lobby.connect(_show_lobby)
@@ -90,7 +90,7 @@ func _ready() -> void:
 
 	_build_setup_header()
 	DropdownStyle.apply(_content_set_option)
-	_rebuild_player_name_fields(Rules.MIN_PLAYERS)
+	_rebuild_player_name_fields(MemoryRules.MIN_PLAYERS)
 	_show_lobby()
 
 ## Exactly one of the four screens is visible at any time.
@@ -165,12 +165,12 @@ func _build_setup_header() -> void:
 	_setup_panel.offset_bottom = LobbyScreen.BOX_MIN_HEIGHT / 2.0
 
 	var title := BlinkingTitle.new()
-	title.setup(OnlineLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
+	title.setup(MemoryLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
 	_setup_panel.add_child(title)
 	_setup_panel.move_child(title, 0)
 
 	var count_options: Array = []
-	for count in range(Rules.MIN_PLAYERS, Rules.MAX_PLAYERS + 1):
+	for count in range(MemoryRules.MIN_PLAYERS, MemoryRules.MAX_PLAYERS + 1):
 		count_options.append({"id": count, "label": str(count)})
 	_player_count_control = SegmentedControl.new()
 	_player_count_control.setup(count_options)
@@ -263,7 +263,7 @@ func _show_set_editor() -> void:
 ## after it. The controller emits the Partie's start events right after
 ## this returns to it, so the board has to exist by then - only the switch
 ## away from the lobby waits for its loading title to finish.
-func _on_online_game_started(controller: NetworkGameController, player_colors: Dictionary) -> void:
+func _on_online_game_started(controller: MemoryNetworkController, player_colors: Dictionary) -> void:
 	if controller != _online:
 		controller.event_emitted.connect(_on_event)
 		controller.advance_votes_updated.connect(_game_screen.update_advance_votes)
@@ -295,8 +295,8 @@ func _fit_board() -> void:
 ## Online only the player on turn may flip; whatever the server still
 ## rejects simply does not happen.
 func _on_card_pressed(position: int) -> void:
-	var state: GameState = _controller.state
-	if state == null or state.phase != GameState.Phase.PLAYING:
+	var state: MemoryGameState = _controller.state
+	if state == null or state.phase != MemoryGameState.Phase.PLAYING:
 		return
 	var current_id: int = state.current_player_id()
 	if _online != null and current_id != _online.my_player_id:
@@ -319,14 +319,14 @@ func _on_back_from_end_dialog() -> void:
 	else:
 		_show_setup()
 
-func _on_event(event: GameEvent) -> void:
+func _on_event(event: MemoryEvent) -> void:
 	if event is CardFlippedEvent:
 		_board_view.show_revealed(event.position, event.content_type, event.content_ref)
 	elif event is CardsHiddenAgainEvent:
 		_hide_positions_after_delay(event.positions.duplicate(), _game_generation)
 	elif event is GroupCompletedEvent:
 		for pos in event.positions:
-			var card: Card = _controller.state.get_card(pos)
+			var card: MemoryCard = _controller.state.get_card(pos)
 			_board_view.show_matched(pos, card.content_type, card.content_ref)
 	elif event is GameFinishedEvent:
 		_show_game_finished()
@@ -350,10 +350,10 @@ func _hide_positions_after_delay(positions: Array[int], generation: int) -> void
 ## the game is over, everyone does. The score line below each name is the
 ## only Holiday-Memory-specific part - the format is PlayerBar's.
 func _refresh_player_bar() -> void:
-	var state: GameState = _controller.state
+	var state: MemoryGameState = _controller.state
 	if state == null:
 		return
-	var playing: bool = state.phase == GameState.Phase.PLAYING
+	var playing: bool = state.phase == MemoryGameState.Phase.PLAYING
 	var current_id: int = state.current_player_id() if playing else -1
 	var entries: Array = []
 	for player in state.players:
@@ -382,7 +382,7 @@ func _show_game_finished() -> void:
 	)
 	var ranked: Array = []
 	for i in order:
-		var player: PlayerState = players[i]
+		var player: MemoryPlayerState = players[i]
 		ranked.append({"name": player.display_name, "color": _player_color(player.id), "score_text": _score_text(player.score)})
 
 	if _online != null:

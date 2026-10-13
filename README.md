@@ -41,7 +41,7 @@ analog zu `apps/color-party`. Alles andere kommt aus zwei Submodulen:
   UI-Bausteine (`BlinkingTitle`, `PlayerColorPicker`, `PlayerBar`,
   `EndGameDialog`, ...)
 * `addons/holiday_memory` → `../../games/holiday-memory` - alles
-  Spielspezifische (`GameState`/`Rules`/`Card`/Content-Modell/Actions/
+  Spielspezifische (`MemoryGameState`/`MemoryRules`/`MemoryCard`/Content-Modell/Actions/
   Events, `HolidayMemoryStateFilter`, `HolidayMemoryRoom`/
   `HolidayMemoryRoomManager`) - **die einzige Kopie**, nicht nur eine
   Referenz

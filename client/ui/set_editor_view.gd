@@ -118,7 +118,7 @@ func build_ui() -> void:
 	add_child(box)
 
 	var title := BlinkingTitle.new()
-	title.setup(OnlineLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
+	title.setup(MemoryLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
 	box.add_child(title)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
@@ -346,7 +346,7 @@ func _add_member() -> void:
 
 func _remove_member(column: Dictionary) -> void:
 	var index: int = _columns.find(column)
-	if index == -1 or _columns.size() <= Rules.MIN_GROUP_SIZE:
+	if index == -1 or _columns.size() <= MemoryRules.MIN_GROUP_SIZE:
 		return
 	_columns.remove_at(index)
 	for row in _groups_box.get_children():
@@ -425,7 +425,7 @@ func _rebuild_members() -> void:
 		remove_button.text = "✕"
 		remove_button.tooltip_text = "Mitglied entfernen"
 		remove_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
-		remove_button.disabled = _columns.size() <= Rules.MIN_GROUP_SIZE
+		remove_button.disabled = _columns.size() <= MemoryRules.MIN_GROUP_SIZE
 		remove_button.pressed.connect(func(): _remove_member(column))
 		row.add_child(remove_button)
 		_members_box.add_child(row)

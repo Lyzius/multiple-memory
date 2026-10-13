@@ -4,7 +4,7 @@
 ## game's own: its title and server, which memory set the host picks
 ## before starting, and the two extra ways off the start screen (playing
 ## locally, editing sets).
-class_name OnlineLobbyView
+class_name MemoryLobbyView
 extends OnlineLobby
 
 ## "Lokal" next to "Lobby erstellen": play hotseat on this device instead.
@@ -48,8 +48,8 @@ var _set_display_label: Label
 
 ## Called explicitly right after .new(), before this is added to the tree.
 func build_ui() -> void:
-	min_players = Rules.MIN_PLAYERS
-	max_players = Rules.MAX_PLAYERS
+	min_players = MemoryRules.MIN_PLAYERS
+	max_players = MemoryRules.MAX_PLAYERS
 	var on_default_server: bool = use_server(DEFAULT_SERVER_URL)
 	build(TITLE_TEXT, DISPLAY_SERVER_URL if on_default_server else server_url, [
 		{"id": MODE_LOCAL, "label": LOCAL_BUTTON},
@@ -65,12 +65,12 @@ func build_ui() -> void:
 		screen.add_connect_extra(edit_sets_button)
 
 func _create_client() -> LobbyClient:
-	var controller := NetworkGameController.new()
+	var controller := MemoryNetworkController.new()
 	controller.game_started.connect(notify_game_started)
 	return controller
 
 func _request_start() -> void:
-	(client as NetworkGameController).start_game()
+	(client as MemoryNetworkController).start_game()
 
 ## The host picks the memory set; a guest sees the host's current choice,
 ## live.
@@ -131,4 +131,4 @@ func _update_options(data: Dictionary) -> void:
 func _on_set_selected(index: int) -> void:
 	var choice: Dictionary = _host_choices[index]
 	_private_selected = not choice["custom_set"].is_empty()
-	(client as NetworkGameController).configure_game(choice["id"], choice["role_ids"], {"mode": "all"}, choice["custom_set"])
+	(client as MemoryNetworkController).configure_game(choice["id"], choice["role_ids"], {"mode": "all"}, choice["custom_set"])

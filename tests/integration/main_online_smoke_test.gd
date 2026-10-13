@@ -1,4 +1,4 @@
-## End-to-end test of the online mode: a real GameServer on a local port
+## End-to-end test of the online mode: a real MemoryGameServer on a local port
 ## and two instances of the actual main.tscn talking to it over real
 ## WebSockets, driven only through the UI (start screen -> waiting room ->
 ## game -> end dialog vote -> next Partie -> one player leaving). Runs on
@@ -10,7 +10,7 @@ extends SceneTree
 const PORT := 9098
 const WAIT_TIMEOUT_MS := 5000
 
-var server: GameServer
+var server: MemoryGameServer
 var main_a: Control
 var main_b: Control
 
@@ -43,7 +43,7 @@ func _enter_name(main: Control, player_name: String) -> void:
 	name_edit.text_changed.emit(player_name)
 
 func _run() -> bool:
-	server = GameServer.new(ContentLoader.load_all())
+	server = MemoryGameServer.new(ContentLoader.load_all())
 	if server.start(PORT) != OK:
 		return _fail("the test server could not listen on port %d" % PORT)
 
@@ -105,11 +105,11 @@ func _run() -> bool:
 	main_a._game_screen.end_dialog._advance_button.pressed.emit()
 	if not await _wait_until(func(): return main_b._game_screen.end_dialog._advance_button.text.contains("(1/2)")):
 		return _fail("a vote must show up as (1/2) on the other player's dialog")
-	if room.game_state.phase != GameState.Phase.FINISHED:
+	if room.game_state.phase != MemoryGameState.Phase.FINISHED:
 		return _fail("one vote alone must not start the next Partie")
 	main_b._game_screen.end_dialog._advance_button.pressed.emit()
 	if not await _wait_until(func(): return main_a._game_screen.end_dialog == null and main_b._game_screen.end_dialog == null \
-			and main_a._online.state.phase == GameState.Phase.PLAYING and main_b._online.state.phase == GameState.Phase.PLAYING):
+			and main_a._online.state.phase == MemoryGameState.Phase.PLAYING and main_b._online.state.phase == MemoryGameState.Phase.PLAYING):
 		return _fail("once everyone voted, a fresh Partie must start for both clients")
 	if main_a._board_view.card_at(0).text != "?":
 		return _fail("the new Partie must start with a fully face-down board")
@@ -149,17 +149,17 @@ func _play_all_groups(room: HolidayMemoryRoom) -> bool:
 	for group_id in positions_by_group:
 		for pos in positions_by_group[group_id]:
 			acting._board_view.card_at(pos).pressed.emit()
-			var revealed := func(): return main_a._online.state.cards[pos].state != Card.STATE_HIDDEN \
-					and main_b._online.state.cards[pos].state != Card.STATE_HIDDEN
+			var revealed := func(): return main_a._online.state.cards[pos].state != MemoryCard.STATE_HIDDEN \
+					and main_b._online.state.cards[pos].state != MemoryCard.STATE_HIDDEN
 			if not await _wait_until(revealed):
 				return _fail("a flip must reach both clients (position %d)" % pos)
 
 	await create_timer(0.3).timeout  # let the flip animations finish
 	var pictures := 0
 	for card_view in watching._board_view.get_children():
-		if (card_view as CardView).is_hidden():
+		if (card_view as MemoryCardView).is_hidden():
 			return _fail("the watching player's board must show every matched card face-up")
-		if (card_view as CardView).picture() != null:
+		if (card_view as MemoryCardView).picture() != null:
 			pictures += 1
 	if pictures != positions_by_group.size():
 		return _fail("the set's pictures must reach the other client: %d of %d image cards show one" % [pictures, positions_by_group.size()])

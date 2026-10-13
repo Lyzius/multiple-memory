@@ -1,5 +1,5 @@
 ## Real smoke test for the set editor, through the actual main.tscn and a
-## real GameServer on a local port: a set saved "Lokal" lands on this
+## real MemoryGameServer on a local port: a set saved "Lokal" lands on this
 ## device only, a set saved to the "Server" needs the server's password
 ## and then shows up in the server's public catalog, saving leads straight
 ## back to the start screen, and both kinds can be deleted again. Cleans
@@ -16,7 +16,7 @@ const SETTINGS_PATH := "user://test_settings.cfg"
 const PICTURE_PATH := "user://test_picture.png"
 const WAIT_TIMEOUT_MS := 8000
 
-var server: GameServer
+var server: MemoryGameServer
 var main: Control
 var editor: SetEditorView
 
@@ -99,7 +99,7 @@ func _run() -> bool:
 	_clean_up()
 	ContentLibrary.seed_examples(SERVER_DIR)
 	var no_sets: Array[ContentSet] = []
-	server = GameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
+	server = MemoryGameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	if server.start(PORT) != OK:
 		return _fail("the test server could not listen on port %d" % PORT)
 	var example: ContentSet = ContentLoader.load_all(ContentLibrary.EXAMPLES_DIR)[0]
@@ -172,7 +172,7 @@ func _run() -> bool:
 		return _fail("a set saved 'Lokal' must not reach the server")
 
 	# --- Local play offers the server's sets plus this device's private ones ---
-	main._lobby.screen._alternative_buttons[OnlineLobbyView.MODE_LOCAL].pressed.emit()
+	main._lobby.screen._alternative_buttons[MemoryLobbyView.MODE_LOCAL].pressed.emit()
 	var content_set_option: OptionButton = main.get_node("SetupPanel/ContentSetOption")
 	var option_index := func(item_text: String) -> int:
 		for i in range(content_set_option.item_count):
@@ -192,7 +192,7 @@ func _run() -> bool:
 		return _fail("the local game must be dealt from the server's set")
 	main._board_view.card_at(0).pressed.emit()
 	await create_timer(0.3).timeout
-	var first_card_state: Card = main._controller.state.cards[0]
+	var first_card_state: MemoryCard = main._controller.state.cards[0]
 	if first_card_state.content_type == ContentRole.TYPE_IMAGE and main._board_view.card_at(0).picture() == null:
 		return _fail("a server set played locally must show its pictures")
 	main._show_lobby()
@@ -279,7 +279,7 @@ func _run() -> bool:
 	var role_ids: Array = []
 	for role in triple_set.roles:
 		role_ids.append(role.id)
-	var started: Dictionary = Rules.start_game(triple_set, role_ids, {"mode": "all"}, [1, 2], {1: "A", 2: "B"}, 1)
+	var started: Dictionary = MemoryRules.start_game(triple_set, role_ids, {"mode": "all"}, [1, 2], {1: "A", 2: "B"}, 1)
 	if not started.has("state") or started["state"].group_size != 3 or started["state"].cards.size() != 6:
 		return _fail("the three-member set must be playable as groups of three (%s)" % started.get("error", ""))
 
@@ -326,7 +326,7 @@ func _run() -> bool:
 		return _fail("a successful upload must lead back to the start screen")
 	if not FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):
 		return _fail("the server must persist an uploaded set so it survives a restart")
-	var restarted := GameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
+	var restarted := MemoryGameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	var survived := false
 	for set in restarted.memory_rooms.get_content_sets():
 		if set.id == TEST_SET_ID:
