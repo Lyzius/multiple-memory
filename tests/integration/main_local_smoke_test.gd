@@ -6,7 +6,7 @@
 ##   godot --headless --path . --script res://tests/integration/main_local_smoke_test.gd
 extends SceneTree
 
-const MISS_REVEAL_WAIT := 1.1  # a bit more than main.gd's MISS_REVEAL_DELAY
+const MISS_REVEAL_WAIT := 1.5  # a bit more than main.gd's REVEAL_DELAY
 const TEST_SET_ID := "test_local_smoke_tmp"
 const TEST_SET_NAME := "Test Local Smoke Tmp"
 
@@ -49,6 +49,8 @@ func _run() -> bool:
 	if not local_button.visible:
 		print("FAIL: 'Lokal' must be offered next to 'Lobby erstellen'")
 		ok = false
+	main._lobby.screen._name_edit.text = "Nina"
+	main._lobby.screen._name_edit.text_changed.emit("Nina")
 	local_button.pressed.emit()
 
 	# The start screen stays up for a moment, its title in the loading
@@ -66,6 +68,17 @@ func _run() -> bool:
 	if main.get_node("SetupPanel/ErrorLabel").text != "":
 		print("FAIL: the setup must not open with a message, got '%s'" % main.get_node("SetupPanel/ErrorLabel").text)
 		ok = false
+	# The first local player is whoever sat at the start screen - name and
+	# color from there; the others follow in color order from that one.
+	var first_color: int = main._lobby.screen.color_index()
+	var color_count: int = GameColors.PLAYER_COLORS.size()
+	if main._player_rows[0]["name"].text != "Nina" or main._player_rows[1]["name"].text != "":
+		print("FAIL: the name typed on the start screen must become the first local player's, and only theirs")
+		ok = false
+	for i in range(main._player_rows.size()):
+		if main._player_rows[i]["color"].selected_index() != (first_color + i) % color_count:
+			print("FAIL: local player %d must get the color %d places after the start screen's" % [i + 1, i])
+			ok = false
 	# Labels on buttons sit a little lower, for every game (GameTheme).
 	var button_font: Font = start_button.get_theme_font("font")
 	if not (button_font is FontVariation) or (button_font as FontVariation).baseline_offset <= 0.0:
@@ -154,8 +167,22 @@ func _run() -> bool:
 			mismatch_position = card.position
 			break
 	var second_card: MemoryCardView = board_view.card_at(mismatch_position)
+	var missing_player: int = state.current_player_id()
 	second_card.pressed.emit()
 	await create_timer(0.3).timeout  # let its own flip animation finish
+
+	# While the missed cards still lie open, the next player is not on
+	# yet: nothing else can be flipped, the bar still shows who missed.
+	for card in state.cards:
+		if card.position != 0 and card.position != mismatch_position:
+			board_view.card_at(card.position).pressed.emit()
+			if card.state != MemoryCard.STATE_HIDDEN:
+				print("FAIL: no card may be flipped while a missed turn's cards still lie open")
+				ok = false
+			break
+	if main._turn_shown_id != missing_player or state.current_player_id() == missing_player:
+		print("FAIL: the next player must be shown as on turn only once the missed cards are face down again")
+		ok = false
 
 	if first_card.text == "?" or second_card.text == "?":
 		print("FAIL: a missed pair must stay face-up right after the second flip, not snap back instantly")
@@ -164,6 +191,9 @@ func _run() -> bool:
 	await create_timer(MISS_REVEAL_WAIT).timeout
 	if first_card.text != "?" or second_card.text != "?":
 		print("FAIL: a missed pair must flip back face-down after the reveal delay")
+		ok = false
+	if main._turn_shown_id != state.current_player_id():
+		print("FAIL: once the missed cards are face down the next player must be on turn")
 		ok = false
 
 	# Play the rest of the game through the real UI (click -> signal ->
@@ -178,12 +208,25 @@ func _run() -> bool:
 			positions_by_group[card.group_id] = []
 		positions_by_group[card.group_id].append(card.position)
 
+	var first_group_checked := false
 	for group_id in positions_by_group:
 		for pos in positions_by_group[group_id]:
 			var card_view: MemoryCardView = board_view.card_at(pos)
 			if not card_view.disabled:
 				card_view.pressed.emit()
 				await create_timer(0.3).timeout
+		# A found group is not marked: its cards lie open like any others
+		# for a moment, then leave the board.
+		if not first_group_checked and positions_by_group.size() > 1:
+			first_group_checked = true
+			var found_card: MemoryCardView = board_view.card_at(positions_by_group[group_id][0])
+			if found_card.is_removed() or found_card.self_modulate != Color.WHITE or found_card.text == "?":
+				print("FAIL: a found group must lie open, untinted, for a moment before it is removed")
+				ok = false
+			await create_timer(MISS_REVEAL_WAIT).timeout
+			if not found_card.is_removed() or found_card.modulate.a > 0.01:
+				print("FAIL: found cards must leave the board after the reveal delay")
+				ok = false
 
 	# The example set has one picture and one text per group.
 	var pictures := 0
@@ -198,6 +241,19 @@ func _run() -> bool:
 		print("FAIL: every image card must show its picture and every text card its text (%d pictures, %d texts of %d each)" % [pictures, texts, positions_by_group.size()])
 		ok = false
 
+	# The last group lies open for a moment too; only then the result
+	# appears - above the whole board again, every card back and face up.
+	var last_card: MemoryCardView = board_view.card_at(positions_by_group[positions_by_group.keys()[-1]][0])
+	if last_card.is_removed() or (game_screen.end_dialog != null and game_screen.end_dialog.visible):
+		print("FAIL: the last found group must lie open for a moment before it is removed and the result appears")
+		ok = false
+	await create_timer(MISS_REVEAL_WAIT).timeout
+	for card in state.cards:
+		var back: MemoryCardView = board_view.card_at(card.position)
+		if back.is_removed() or back.modulate.a < 0.99 or back.text == "?":
+			print("FAIL: once the game is over every card must be back on the board, face up (position %d)" % card.position)
+			ok = false
+			break
 	if game_screen.end_dialog == null or not game_screen.end_dialog.visible:
 		print("FAIL: the end-of-game dialog must appear once every group is matched")
 		ok = false
@@ -211,6 +267,15 @@ func _run() -> bool:
 		ok = false
 
 	if game_screen.end_dialog != null:
+		# One person decides here, so there is no "(n/N)" to count; the
+		# ranking reads "1. Name (2 Gruppen)".
+		if game_screen.end_dialog._advance_button.text != "Noch ein Spiel":
+			print("FAIL: a local game's 'Noch ein Spiel' must not show a vote counter, got '%s'" % game_screen.end_dialog._advance_button.text)
+			ok = false
+		var result_lines: Array = game_screen.end_dialog.find_children("*", "RichTextLabel", true, false)
+		if result_lines.is_empty() or not (result_lines[0] as RichTextLabel).get_parsed_text().ends_with("Gruppen)"):
+			print("FAIL: a result line must read '1. Name (n Gruppen)'")
+			ok = false
 		game_screen.end_dialog._advance_button.pressed.emit()
 	if game_screen.end_dialog != null:
 		print("FAIL: 'play again' must close the end-of-game dialog and start a fresh game")

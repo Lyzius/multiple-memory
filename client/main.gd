@@ -16,9 +16,10 @@
 ## directly, MemoryNetworkController asks the server; same events either way).
 extends Control
 
-# How long a missed set of cards stays face-up before flipping back, so the
-# last-flipped card is actually readable rather than vanishing instantly.
-const MISS_REVEAL_DELAY := 0.9
+# How long a complete turn's cards stay face-up before they flip back (a
+# miss) or leave the board (a found group), so the last-flipped card is
+# actually readable rather than vanishing instantly.
+const REVEAL_DELAY := 1.0
 # Space the board keeps to the left and right screen edge.
 const BOARD_SIDE_MARGIN := 16
 
@@ -48,6 +49,15 @@ var _set_choices_list: Array = []
 var _server_sets: Dictionary = {}
 var _player_colors: Dictionary = {}  # player_id -> GameColors.PLAYER_COLORS index, set at game start
 var _player_rows: Array = []  # [{name: LineEdit, color: PlayerColorPicker}, ...]
+## While a missed turn's cards still lie open: nobody flips anything, and
+## the player bar keeps showing whose turn that was (_turn_shown_id) - the
+## next player is on only once the cards are face down again.
+## What the start screen had entered when "Lokal" was clicked: the first
+## local player starts out with that name and color.
+var _first_player_name := ""
+var _first_color_index := 0
+var _miss_open := false
+var _turn_shown_id := -1
 var _game_generation := 0  # bumped whenever a game starts or is left, guards delayed updates below
 
 # Remembered from the last successful start, so "Play again" can reuse the
@@ -128,6 +138,9 @@ func _on_local_requested() -> void:
 	if generation != _game_generation:
 		return
 	_set_choices(choices)
+	_first_player_name = _lobby.screen.player_name()
+	_first_color_index = _lobby.screen.color_index()
+	_rebuild_player_name_fields(maxi(_player_rows.size(), MemoryRules.MIN_PLAYERS))
 	_show_setup()
 
 ## The local setup, with the sets as they were last loaded.
@@ -205,6 +218,8 @@ func _center_setup_panel() -> void:
 	_setup_panel.offset_top = -max_height / 2.0
 	_setup_panel.offset_bottom = -max_height / 2.0 + _setup_panel.get_combined_minimum_size().y
 
+## The first player is whoever sat at the start screen (name and color
+## from there); the others get the colors following that one, in order.
 func _rebuild_player_name_fields(count: int) -> void:
 	for child in _player_names_box.get_children():
 		child.free()
@@ -214,9 +229,11 @@ func _rebuild_player_name_fields(count: int) -> void:
 		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 		var name_field := LineEdit.new()
 		name_field.placeholder_text = "Spieler %d" % (i + 1)
+		if i == 0:
+			name_field.text = _first_player_name
 		name_field.size_flags_horizontal = SIZE_EXPAND_FILL
 		var color_picker := PlayerColorPicker.new()
-		color_picker.setup(LobbyScreen.COLOR_BUTTON_LABEL, i % GameColors.PLAYER_COLORS.size())
+		color_picker.setup(LobbyScreen.COLOR_BUTTON_LABEL, (_first_color_index + i) % GameColors.PLAYER_COLORS.size())
 		row.add_child(name_field)
 		row.add_child(color_picker)
 		_player_names_box.add_child(row)
@@ -309,6 +326,7 @@ func _on_online_game_started(controller: MemoryNetworkController, player_colors:
 ## holds. images: the pictures of the set in play (ContentSet.images).
 func _prepare_game_screen(images: Dictionary) -> void:
 	_game_generation += 1
+	_miss_open = false
 	_game_screen.close_end_dialog()
 	_board_view.set_images(images)
 	_board_view.build(_controller.state.cards.size())
@@ -324,7 +342,7 @@ func _fit_board() -> void:
 ## rejects simply does not happen.
 func _on_card_pressed(position: int) -> void:
 	var state: MemoryGameState = _controller.state
-	if state == null or state.phase != MemoryGameState.Phase.PLAYING:
+	if state == null or state.phase != MemoryGameState.Phase.PLAYING or _miss_open:
 		return
 	var current_id: int = state.current_player_id()
 	if _online != null and current_id != _online.my_player_id:
@@ -353,13 +371,13 @@ func _on_event(event: MemoryEvent) -> void:
 	elif event is CardsHiddenAgainEvent:
 		_hide_positions_after_delay(event.positions.duplicate(), _game_generation)
 	elif event is GroupCompletedEvent:
-		for pos in event.positions:
-			var card: MemoryCard = _controller.state.get_card(pos)
-			_board_view.show_matched(pos, card.content_type, card.content_ref)
+		_remove_positions_after_delay(event.positions.duplicate(), _game_generation)
 	elif event is GameFinishedEvent:
-		_show_game_finished()
+		_show_game_finished_after_delay(_game_generation)
 
-	_refresh_player_bar()
+	# The state is already the one after the whole turn; a flip alone
+	# never passes the turn on in what is shown.
+	_refresh_player_bar(event is CardFlippedEvent)
 
 ## Lets a missed set of cards stay face-up for a moment before flipping
 ## them back (purely cosmetic, Entwicklungsauftrag §15 - the Game Core
@@ -368,21 +386,43 @@ func _on_event(event: MemoryEvent) -> void:
 ## alongside the rest of _on_event instead of stalling it. Guarded by the
 ## game generation in case a new game starts before the delay elapses.
 func _hide_positions_after_delay(positions: Array[int], generation: int) -> void:
-	await get_tree().create_timer(MISS_REVEAL_DELAY).timeout
+	_miss_open = true
+	await get_tree().create_timer(REVEAL_DELAY).timeout
 	if generation != _game_generation:
 		return
 	for pos in positions:
 		_board_view.show_hidden(pos)
+	_miss_open = false
+	_refresh_player_bar()
+
+## A found group is not marked in any way: its cards lie open for as long
+## as missed ones do, then leave the board.
+func _remove_positions_after_delay(positions: Array[int], generation: int) -> void:
+	await get_tree().create_timer(REVEAL_DELAY).timeout
+	if generation != _game_generation:
+		return
+	for pos in positions:
+		_board_view.remove_card(pos)
+
+## The last group gets its moment too before the result covers the
+## board - which is then complete again, every card face up.
+func _show_game_finished_after_delay(generation: int) -> void:
+	await get_tree().create_timer(REVEAL_DELAY).timeout
+	if generation != _game_generation:
+		return
+	_show_game_finished()
 
 ## Who is on turn shows in their own color, everyone else neutral; once
 ## the game is over, everyone does. The score line below each name is the
 ## only Holiday-Memory-specific part - the format is PlayerBar's.
-func _refresh_player_bar() -> void:
+func _refresh_player_bar(keep_turn: bool = false) -> void:
 	var state: MemoryGameState = _controller.state
 	if state == null:
 		return
 	var playing: bool = state.phase == MemoryGameState.Phase.PLAYING
-	var current_id: int = state.current_player_id() if playing else -1
+	if playing and not _miss_open and not keep_turn:
+		_turn_shown_id = state.current_player_id()
+	var current_id: int = _turn_shown_id if playing else -1
 	var entries: Array = []
 	for player in state.players:
 		entries.append({
@@ -400,6 +440,7 @@ func _score_text(score: int) -> String:
 	return "1 Gruppe" if score == 1 else "%d Gruppen" % score
 
 func _show_game_finished() -> void:
+	_board_view.restore_cards()
 	# Most groups first; equal scores keep their seating order.
 	var players: Array = _controller.state.players
 	var order: Array = range(players.size())
