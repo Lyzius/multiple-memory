@@ -153,16 +153,20 @@ func _show_setup() -> void:
 	_setup_error_label.text = ""
 
 ## What can be played here: the server's public sets, then this device's
-## own private ones. While the server can't be reached, only the latter.
-## Sets saved unfinished, without a single complete group, are left out.
+## own private ones - a set that is on the server too is listed once, as
+## the server's. While the server can't be reached, every set on this
+## device is offered. Sets saved unfinished, without a single complete
+## group, are left out.
 func _load_set_choices() -> Array:
 	var choices: Array = []
+	var server_ids: Dictionary = {}
 	for set_meta in await ServerCatalog.list_sets(get_tree(), _lobby.server_url):
+		server_ids[set_meta["id"]] = true
 		if not set_meta["playable"]:
 			continue
 		choices.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"]})
 	for set in ContentLibrary.load_local():
-		if not set.is_playable():
+		if not set.is_playable() or server_ids.has(set.id):
 			continue
 		choices.append({"name": ContentLibrary.PRIVATE_NAME_FORMAT % set.name, "set": set, "server_id": ""})
 	return choices

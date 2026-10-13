@@ -132,8 +132,18 @@ func _run() -> bool:
 	if not await _wait_until(func(): return editor._groups_box.get_child_count() == example.groups.size() \
 			and editor._picture_button(editor._groups_box.get_child(0).get_child(0)).icon != null):
 		return _fail("opening the example set must show its groups with their pictures")
-	if editor._delete_button.disabled or editor._save_button.disabled:
-		return _fail("the example set must be changeable and deletable like any other")
+	if editor._delete_button.disabled:
+		return _fail("the example set must be deletable like any other")
+	# Nothing changed yet, nothing to save: the button is greyed out until
+	# the form differs from what is stored - and again once it no longer does.
+	if not editor._save_button.disabled:
+		return _fail("an opened, unchanged set must grey out 'Speichern'")
+	_type(editor._name_edit, example.name + "!")
+	if editor._save_button.disabled:
+		return _fail("the example set must be changeable like any other")
+	_type(editor._name_edit, example.name)
+	if not editor._save_button.disabled:
+		return _fail("a change taken back must grey out 'Speichern' again")
 	_pick(SetEditorView.NEW_SET_ITEM)
 
 	# --- A form without a name can't be saved: the button is greyed out,
@@ -157,15 +167,22 @@ func _run() -> bool:
 		return _fail("the set name's field must be as high as a member's name field (%.1f vs %.1f)" % [editor._name_edit.size.y, member_name_field.size.y])
 
 	# --- "Lokal": a private file on this device, nothing on the server,
-	# and saving leads straight back to the start screen ---
+	# and saving stays in the editor, the form now being the saved set ---
 	_fill_form()
 	if editor._save_button.disabled:
 		return _fail("a complete form must enable 'Speichern'")
 	editor._save_button.pressed.emit()
 	if not FileAccess.file_exists(local_path):
 		return _fail("saving locally must write %s (status: '%s')" % [local_path, editor._status_label.text])
+	if not editor.visible or editor._picker.get_item_text(editor._picker.selected) != ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME:
+		return _fail("saving must stay in the editor, with the saved set selected")
+	if editor._delete_button.disabled or editor._duplicate_button.disabled or editor._status_label.text != "":
+		return _fail("a set just saved must be deletable and duplicable, without any message")
+	if not editor._save_button.disabled:
+		return _fail("right after saving there is nothing left to save: 'Speichern' must be greyed out")
+	editor.closed.emit()
 	if not _back_on_start_screen():
-		return _fail("a successful save must lead straight back to the start screen")
+		return _fail("'Zurück' must lead back to the start screen")
 	var loaded: Dictionary = ContentLoader.load_from_file(local_path)
 	if not loaded.has("set") or loaded["set"].groups.size() != 2 or loaded["set"].name != TEST_SET_NAME:
 		return _fail("the saved file must be loadable and contain exactly what was entered (%s)" % loaded.get("error", ""))
@@ -242,8 +259,8 @@ func _run() -> bool:
 	if (editor._header_row.get_child(0) as Label).text != "Bild" or (editor._header_row.get_child(1) as Label).text != "Text":
 		return _fail("unnamed members must be headed 'Bild' / 'Text'")
 	editor._set_cell_picture(first_row.get_child(0), kept_picture)
-	if editor._save_button.disabled:
-		return _fail("choosing the missing picture must enable 'Speichern' again")
+	if not editor._save_button.disabled:
+		return _fail("with the picture back the set is as it was saved: 'Speichern' must be greyed out")
 	await process_frame
 	await process_frame
 	if absf(empty_button.size.x - empty_button.size.y) > 0.5 or empty_button.size.y < SetEditorView.PICTURE_SIZE:
@@ -286,8 +303,9 @@ func _run() -> bool:
 			return _fail("switching a member to 'Bild' must turn its cells into empty picture cells")
 		editor._set_cell_picture_from_file(row.get_child(2), PICTURE_PATH)
 	editor._save_button.pressed.emit()
-	if not _back_on_start_screen():
-		return _fail("saving the changed set must lead back to the start screen (status: '%s')" % editor._status_label.text)
+	if not editor.visible or editor._status_label.text != "":
+		return _fail("saving the changed set must stay in the editor (status: '%s')" % editor._status_label.text)
+	editor.closed.emit()
 	loaded = ContentLoader.load_from_file(local_path)
 	if not loaded.has("set") or loaded["set"].roles.size() != 3 or loaded["set"].images.size() != 4:
 		return _fail("a set with three members must save three roles and one picture per picture cell (%s)" % loaded.get("error", ""))
@@ -336,6 +354,19 @@ func _run() -> bool:
 	lower_field.gui_input.emit(tab)
 	if root.gui_get_focus_owner() != upper_field:
 		return _fail("Shift+Tab must lead back up the column")
+	# Enter in the last group's text field adds a group and goes on there;
+	# anywhere above it does nothing of the kind.
+	var groups_before: int = editor._groups_box.get_child_count()
+	upper_field.text_submitted.emit(upper_field.text)
+	if editor._groups_box.get_child_count() != groups_before:
+		return _fail("Enter must only add a group from the last one")
+	var last_field: LineEdit = editor._groups_box.get_child(groups_before - 1).get_child(2)
+	last_field.text_submitted.emit(last_field.text)
+	if editor._groups_box.get_child_count() != groups_before + 1 or root.gui_get_focus_owner() != editor._groups_box.get_child(groups_before).get_child(2):
+		return _fail("Enter in the last group's text field must add a group and focus the same member's field in it")
+	var added_row: Node = editor._groups_box.get_child(groups_before)
+	editor._groups_box.remove_child(added_row)
+	added_row.free()
 	(editor._members_box.get_child(2).get_child(2) as Button).pressed.emit()
 	if editor._columns[1]["name"] != "Flagge" or (editor._members_box.get_child(1).get_child(0) as LineEdit).text != "Flagge":
 		return _fail("moving a member up must swap it with the one above")
@@ -359,12 +390,16 @@ func _run() -> bool:
 	if editor._id_for(editor._name_edit.text) == TEST_SET_ID or not FileAccess.file_exists(local_path):
 		return _fail("the copy must get an id of its own and leave the original untouched")
 
-	# --- "Server": needs the right password ---
-	_pick(SetEditorView.NEW_SET_ITEM)
-	_fill_form()
+	# --- "Server": the set stays on this device and is put on the server
+	# as well - which needs the right password ---
+	_pick(local_item)
+	if editor._password_edit.visible:
+		return _fail("a set that is on this device only must not ask for the server password")
 	editor._storage.select(SetEditorView.STORAGE_SERVER)
 	if not editor._password_edit.visible:
 		return _fail("choosing 'Server' must ask for the server password")
+	if editor._save_button.disabled:
+		return _fail("choosing 'Server' for a local set must leave something to save")
 	_type(editor._password_edit, "wrong")
 	editor._save_button.pressed.emit()
 	if not await _wait_until(func(): return editor._status_label.text == SetEditorView.ERROR_MESSAGES["invalid_token"]):
@@ -376,8 +411,21 @@ func _run() -> bool:
 	editor._save_button.pressed.emit()
 	if not await _wait_until(func(): return _server_has_set()):
 		return _fail("with the right password the set must appear in the server's catalog (status: '%s')" % editor._status_label.text)
-	if not await _wait_until(_back_on_start_screen):
-		return _fail("a successful upload must lead back to the start screen")
+	if not await _wait_until(func(): return editor._picker.get_item_text(editor._picker.selected) == SetEditorView.SERVER_NAME_FORMAT % TEST_SET_NAME):
+		return _fail("after a successful upload the editor must stay open with the set selected, listed as the server's")
+	if not editor.visible or editor._status_label.text != "":
+		return _fail("a successful upload must stay in the editor, without a message (status: '%s')" % editor._status_label.text)
+	if not FileAccess.file_exists(local_path) or _picker_index(local_item) != -1:
+		return _fail("a set put on the server must stay on this device, and be listed once - not as a second set")
+	if not await _wait_until(func(): return editor._save_button.disabled):
+		return _fail("right after the upload there is nothing left to save")
+	# Where sets are offered for play it appears once too, as the server's.
+	var play_names: Array = []
+	for choice in await main._load_set_choices():
+		play_names.append(choice["name"])
+	if not play_names.has(TEST_SET_NAME) or play_names.has(local_item):
+		return _fail("a set that is on the server too must be offered for play once, got %s" % [play_names])
+	editor.closed.emit()
 	if not FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):
 		return _fail("the server must persist an uploaded set so it survives a restart")
 	var restarted := MemoryGameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
@@ -399,17 +447,45 @@ func _run() -> bool:
 			and editor._picture_button(editor._groups_box.get_child(1).get_child(0)).icon != null):
 		return _fail("picking a server set must load its groups with their pictures (status: '%s')" % editor._status_label.text)
 
-	# --- Deleting, on the server and locally ---
-	editor._delete_button.pressed.emit()
+	# --- "Lokal" again takes the set off the server, and only that ---
+	if not editor._password_edit.visible:
+		return _fail("a set that is on the server must ask for the password, whatever the switch says")
+	editor._storage.select(SetEditorView.STORAGE_LOCAL)
+	if editor._save_button.disabled or not editor._password_edit.visible:
+		return _fail("switching a server set to 'Lokal' must leave something to save, and still need the password")
+	editor._save_button.pressed.emit()
 	if not await _wait_until(func(): return not _server_has_set()):
-		return _fail("deleting a server set must remove it from the server's catalog (status: '%s')" % editor._status_label.text)
+		return _fail("saving a server set as 'Lokal' must take it off the server (status: '%s')" % editor._status_label.text)
 	if FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):
-		return _fail("deleting a server set must also remove its file on the server")
+		return _fail("taking a set off the server must also remove its file there")
+	if not await _wait_until(func(): return editor._picker.get_item_text(editor._picker.selected) == local_item):
+		return _fail("a set taken off the server must be listed as private again")
+	if not FileAccess.file_exists(local_path) or _picker_index(server_item) != -1:
+		return _fail("taking a set off the server must leave it on this device, listed once")
 
-	if not await _wait_until(func(): return _picker_index(local_item) != -1 and _picker_index(server_item) == -1):
-		return _fail("after deleting the server set only the private copy must still be listed")
-	_pick(local_item)
+	# --- Deleting: asked about first, nothing happens unless that is
+	# confirmed - and then the set is gone everywhere it was stored ---
+	editor._storage.select(SetEditorView.STORAGE_SERVER)
+	editor._save_button.pressed.emit()
+	if not await _wait_until(func(): return _server_has_set() and editor._save_button.disabled):
+		return _fail("the set must be on the server again (status: '%s')" % editor._status_label.text)
 	editor._delete_button.pressed.emit()
-	if not await _wait_until(func(): return not FileAccess.file_exists(local_path)):
-		return _fail("deleting a private set must remove its file")
+	if ConfirmDialog.open_dialog == null:
+		return _fail("'Löschen' must ask before it deletes")
+	ConfirmDialog.open_dialog.cancel()
+	await create_timer(0.3).timeout
+	if ConfirmDialog.open_dialog != null or not _server_has_set() or not FileAccess.file_exists(local_path):
+		return _fail("cancelling the question must close it and delete nothing")
+	editor._delete_button.pressed.emit()
+	ConfirmDialog.open_dialog.confirm()
+	if not await _wait_until(func(): return not _server_has_set() and not FileAccess.file_exists(local_path)):
+		return _fail("deleting must remove the set from the server and from this device (status: '%s')" % editor._status_label.text)
+	if editor._status_label.text != "":
+		return _fail("a deleted set must not be announced, got '%s'" % editor._status_label.text)
+
+	# A set saved without any group opens with empty rows, like a new one.
+	var no_groups: Array[ContentGroup] = []
+	editor._load_entry({"set": ContentSet.new("leer", "Leer", example.roles, no_groups), "local": true, "on_server": false, "complete": true})
+	if editor._groups_box.get_child_count() != SetEditorView.INITIAL_GROUPS or editor._build_set()["set"].groups.size() != 0:
+		return _fail("a set without groups must open with %d empty rows" % SetEditorView.INITIAL_GROUPS)
 	return true

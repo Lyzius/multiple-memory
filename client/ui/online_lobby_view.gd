@@ -108,7 +108,9 @@ func _update_options(data: Dictionary) -> void:
 		return
 
 	_host_choices.clear()
+	var server_ids: Dictionary = {}
 	for set_meta in _available_sets:
+		server_ids[str(set_meta["id"])] = true
 		if int(set_meta.get("group_count", 1)) == 0:
 			continue
 		var role_ids: Array = []
@@ -116,7 +118,8 @@ func _update_options(data: Dictionary) -> void:
 			role_ids.append(role["id"])
 		_host_choices.append({"id": str(set_meta["id"]), "name": str(set_meta["name"]), "role_ids": role_ids, "custom_set": {}})
 	for set in ContentLibrary.load_local():
-		if not set.is_playable():
+		# A set that is on the server too is listed once, as the server's.
+		if not set.is_playable() or server_ids.has(set.id):
 			continue
 		var role_ids: Array = []
 		for role in set.roles:

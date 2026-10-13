@@ -1,11 +1,14 @@
-## Create, change and delete content sets - and decide per set where it
-## lives:
+## Create, change and delete content sets. Every set is a file on this
+## device (ContentLibrary.LOCAL_DIR); per set it is decided whether it is
+## on the game server as well:
 ##
-##   "Nur lokal"       a file on this device (ContentLibrary.LOCAL_DIR).
-##                     Private: playable locally and in lobbies this
-##                     player hosts, never listed for anyone else.
-##   "Auf dem Server"  uploaded to the game server. Public: every lobby's
-##                     host can pick it. Needs the server's password.
+##   "Lokal"   on this device only. Private: playable locally and in
+##             lobbies this player hosts, never listed for anyone else.
+##   "Server"  additionally uploaded to the game server. Public: every
+##             lobby's host can pick it. Needs the server's password.
+##
+## Switching between the two never makes a second set of it: saving then
+## only puts the set on the server, or takes it off again.
 ##
 ## Reached from the start screen, in the Windows app only (see
 ## is_available()) - whoever runs it curates what is public; the web build
@@ -42,6 +45,7 @@ const FOCUS_MARGIN := 3
 ## Extra distance between the groups and the scroll bar, once there is one.
 const SCROLLBAR_GAP := 10
 const COPY_NAME_FORMAT := "%s Kopie"
+const DELETE_QUESTION := "Set wirklich löschen?"
 const MEMBER_TYPE_WIDTH := 150
 ## Height of a member's line - set by its Text/Bild switch
 ## (SegmentedControl: tab height plus the track's padding on both sides).
@@ -55,11 +59,6 @@ const INITIAL_GROUPS := 2
 
 const NEW_SET_ITEM := "Neues Set"
 const SERVER_NAME_FORMAT := "%s (Server)"
-## How a set is listed in the picker, by where it lives.
-const NAME_FORMATS := {
-	STORAGE_LOCAL: ContentLibrary.PRIVATE_NAME_FORMAT,
-	STORAGE_SERVER: SERVER_NAME_FORMAT,
-}
 const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
 const MEMBER_PLACEHOLDER_FORMAT := "Gruppenmitglied %d"
 const PICTURES_TOO_LARGE := "set_images_too_large"
@@ -76,9 +75,10 @@ var server_url: String = ""
 ## Where the accepted server password is remembered - see _save_password().
 var settings_path: String = "user://settings.cfg"
 
-## Every set that can be edited here: {"set": ContentSet, "storage":
-## String, "complete": bool}. A server set starts out without its pictures
-## (complete = false) and is fetched in full when picked.
+## Every set that can be edited here: {"set": ContentSet, "local": bool,
+## "on_server": bool, "complete": bool}. A set that so far is on the
+## server only (local = false) starts out without its pictures (complete
+## = false) and is fetched in full when picked.
 ## Index i is item i + 1 of _picker (item 0 is "Neues Set").
 var _entries: Array = []
 ## The entry being edited, or {} for a new set.
@@ -170,6 +170,8 @@ func build_ui() -> void:
 	_groups_scroll = ScrollContainer.new()
 	_groups_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_groups_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# A field reached by keyboard (Tab, Enter) is scrolled into view.
+	_groups_scroll.follow_focus = true
 	box.add_child(_groups_scroll)
 	_groups_margin = MarginContainer.new()
 	_groups_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -222,7 +224,7 @@ func build_ui() -> void:
 	_delete_button = Button.new()
 	_delete_button.text = "Löschen"
 	_delete_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_delete_button.pressed.connect(func(): _delete())
+	ConfirmDialog.guard(_delete_button, DELETE_QUESTION, func(): _delete())
 	button_row.add_child(_delete_button)
 	var back_button := Button.new()
 	back_button.text = "Zurück"
@@ -263,40 +265,69 @@ func open(p_server_url: String) -> void:
 # Which sets exist
 # ---------------------------------------------------------------------------
 
-## Local sets are there immediately; the server's follow once it answers.
-## An unreachable server only means its sets can't be edited right now.
-func _reload_entries(select_id: String = "", select_storage: String = "") -> void:
+## Local sets are there immediately; which of them are on the server too,
+## and what else the server has, follows once it answers. An unreachable
+## server only means that nothing can be changed there right now.
+func _reload_entries(select_id: String = "") -> void:
+	# What was known about the server so far holds until it answers again.
+	var known_on_server: Dictionary = {}
+	for entry in _entries:
+		if entry["on_server"]:
+			known_on_server[entry["set"].id] = true
+	if not _current.is_empty() and _current["on_server"]:
+		known_on_server[_current["set"].id] = true
+
 	_entries.clear()
 	for set in ContentLibrary.load_local():
-		_entries.append({"set": set, "storage": STORAGE_LOCAL, "complete": true})
-	_rebuild_picker(select_id, select_storage)
+		_entries.append({"set": set, "local": true, "on_server": known_on_server.has(set.id), "complete": true})
+	_rebuild_picker(select_id)
 
 	var reply: Dictionary = await _server_request({"type": "list_content_sets"})
 	if reply.get("type") != "content_sets":
 		return
+	var server_sets: Dictionary = {}
 	for set_data in reply["sets"]:
-		_entries.append({"set": ContentSet.from_dict(set_data), "storage": STORAGE_SERVER, "complete": false})
-	_rebuild_picker(select_id, select_storage)
+		server_sets[str(set_data.get("id", ""))] = set_data
+	for entry in _entries:
+		entry["on_server"] = server_sets.erase(entry["set"].id)
+	for set_id in server_sets:
+		_entries.append({"set": ContentSet.from_dict(server_sets[set_id]), "local": false, "on_server": true, "complete": false})
+	_rebuild_picker(select_id)
 
-func _rebuild_picker(select_id: String, select_storage: String) -> void:
+func _listed_name(entry: Dictionary) -> String:
+	return (SERVER_NAME_FORMAT if entry["on_server"] else ContentLibrary.PRIVATE_NAME_FORMAT) % entry["set"].name
+
+func _rebuild_picker(select_id: String) -> void:
 	if select_id == "" and not _current.is_empty():
 		select_id = _current["set"].id
-		select_storage = _current["storage"]
 	_picker.clear()
 	_picker.add_item(NEW_SET_ITEM)
 	for i in range(_entries.size()):
 		var entry: Dictionary = _entries[i]
-		_picker.add_item(NAME_FORMATS[entry["storage"]] % entry["set"].name)
-		if entry["set"].id == select_id and entry["storage"] == select_storage:
-			_picker.select(i + 1)
-			# Keeps the set as it is being edited, pictures and all, rather
-			# than the listing's copy of it.
-			if not _current.is_empty() and _current.get("complete", false):
-				_entries[i] = _current
-			else:
-				_current = entry
+		_picker.add_item(_listed_name(entry))
+		if entry["set"].id != select_id:
+			continue
+		_picker.select(i + 1)
+		if _current.is_empty() or not _current.get("complete", false):
+			_current = entry
+			continue
+		# Keeps the set as it is being edited, pictures and all, rather
+		# than the listing's copy of it - but the listing knows best where
+		# it is stored. If that turns out different from what was assumed
+		# and the switch was not touched since, the switch follows.
+		var was_on_server: bool = _current["on_server"]
+		_current["local"] = entry["local"]
+		_current["on_server"] = entry["on_server"]
+		_entries[i] = _current
+		if was_on_server != _current["on_server"] and (_storage_id == STORAGE_SERVER) == was_on_server:
+			_storage.select(_storage_of(_current))
 	_delete_button.disabled = _current.is_empty()
 	_duplicate_button.disabled = _current.is_empty()
+	_update_password_visible()
+	_update_save_enabled()
+
+func _storage_of(entry: Dictionary) -> String:
+	return STORAGE_SERVER if entry["on_server"] else STORAGE_LOCAL
 
 func _on_picked(index: int) -> void:
 	_status_label.text = ""
@@ -349,6 +380,7 @@ func _start_new_set() -> void:
 		_picker.select(0)
 	_name_edit.text = ""
 	_storage.select(STORAGE_LOCAL)
+	_update_password_visible()
 	_set_columns([
 		{"id": "image_1", "type": ContentRole.TYPE_IMAGE, "name": ""},
 		{"id": "text_1", "type": ContentRole.TYPE_TEXT, "name": ""},
@@ -362,7 +394,8 @@ func _load_entry(entry: Dictionary) -> void:
 	_current = entry
 	var set: ContentSet = entry["set"]
 	_name_edit.text = set.name
-	_storage.select(entry["storage"])
+	_storage.select(_storage_of(entry))
+	_update_password_visible()
 	_delete_button.disabled = false
 	_duplicate_button.disabled = false
 
@@ -376,6 +409,11 @@ func _load_entry(entry: Dictionary) -> void:
 			var member: String = str(group.members.get(role.id, ""))
 			values.append(set.images.get(member, {}) if role.content_type == ContentRole.TYPE_IMAGE else member)
 		_add_group(values)
+	# A set saved without any group opens like a new one: with empty rows
+	# to start filling in.
+	if set.groups.is_empty():
+		for i in range(INITIAL_GROUPS):
+			_add_group()
 
 # ---------------------------------------------------------------------------
 # Members (the table's columns)
@@ -475,6 +513,7 @@ func _rebuild_members() -> void:
 		name_field.text_changed.connect(func(new_text: String):
 			column["name"] = new_text
 			_rebuild_header()
+			_update_save_enabled()
 		)
 		row.add_child(name_field)
 
@@ -597,6 +636,7 @@ func _make_cell(column: Dictionary) -> Control:
 		field.placeholder_text = "Text"
 		field.text_changed.connect(func(_new_text: String): _update_save_enabled())
 		field.gui_input.connect(func(event: InputEvent): _on_field_input(field, event))
+		field.text_submitted.connect(func(_text: String): _on_field_submitted(field))
 		cell = field
 	_size_like_cell(cell, column)
 	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -619,6 +659,18 @@ func _on_field_input(field: LineEdit, event: InputEvent) -> void:
 		return
 	target.grab_focus()
 	field.accept_event()
+
+## Enter in a text field of the last group adds the next group and goes
+## on in it, same member - a list can be typed in without the mouse.
+func _on_field_submitted(field: LineEdit) -> void:
+	var row: Node = field.get_parent()
+	if row.get_index() != _groups_box.get_child_count() - 1:
+		return
+	var column_index: int = field.get_index()
+	_add_group()
+	var next := _groups_box.get_child(_groups_box.get_child_count() - 1).get_child(column_index) as LineEdit
+	if next != null:
+		next.grab_focus()
 
 ## Picture columns are fixed-width, text columns share what is left.
 func _size_like_cell(control: Control, column: Dictionary) -> void:
@@ -653,11 +705,19 @@ func _set_cell_picture(cell: Control, picture: Dictionary) -> void:
 
 func _on_storage_selected(id) -> void:
 	_storage_id = id
-	_password_edit.visible = id == STORAGE_SERVER
+	_update_password_visible()
 	_update_save_enabled()
 
+## The server's password is needed for everything that changes something
+## there: putting a set on it, changing one that is on it, taking it off.
+func _update_password_visible() -> void:
+	_password_edit.visible = _storage_id == STORAGE_SERVER or (not _current.is_empty() and _current["on_server"])
+
 ## "Speichern" is clickable as soon as the set has a name - nothing else
-## is asked for, a set can be saved at any stage and finished later. No
+## is asked for, a set can be saved at any stage and finished later - and
+## there is something to save: while the form is exactly the set as it is
+## stored, the button is greyed out. That is also how a save shows that
+## it worked. No
 ## message, no tooltip; the greyed-out button is the whole feedback. The
 ## one other thing that blocks saving is a technical limit nobody could
 ## guess, and that is spelled out the moment it is crossed: pictures that
@@ -672,11 +732,35 @@ func _update_save_enabled() -> void:
 		if row.get_child_count() != _columns.size() + 1:
 			return
 	var built := _build_set()
-	_save_button.disabled = built.has("error")
+	_save_button.disabled = built.has("error") or _is_as_saved(built["set"])
 	if built.get("error", "") == PICTURES_TOO_LARGE:
 		_status_label.text = _readable(PICTURES_TOO_LARGE)
 	elif _status_label.text == _readable(PICTURES_TOO_LARGE):
 		_status_label.text = ""
+
+## Whether `set` - the form - is what is stored already: the opened set,
+## on the server or not as the switch says, with nothing changed.
+func _is_as_saved(set: ContentSet) -> bool:
+	if _current.is_empty() or not _current.get("complete", false) or _storage_of(_current) != _storage_id:
+		return false
+	return _content_of(set) == _content_of(_current["set"])
+
+## Everything about a set that the form shows, in a comparable shape -
+## without what it doesn't (how groups and pictures are numbered inside).
+func _content_of(set: ContentSet) -> Array:
+	var roles: Array = []
+	for role in set.roles:
+		roles.append([role.id, role.content_type, role.label])
+	var groups: Array = []
+	for group in set.groups:
+		var values: Array = []
+		for role in set.roles:
+			var member: String = str(group.members.get(role.id, ""))
+			if role.content_type == ContentRole.TYPE_IMAGE:
+				member = str(set.images.get(member, {}).get("data", ""))
+			values.append(member)
+		groups.append(values)
+	return [set.name, roles, groups]
 
 ## The set as the form describes it: every group with at least one entry,
 ## unfinished ones included (those are kept, but not played - see
@@ -731,10 +815,10 @@ func _build_set() -> Dictionary:
 		roles.append(ContentRole.new(_columns[i]["id"], _columns[i]["type"], str(_columns[i]["name"]).strip_edges()))
 	return {"set": ContentSet.new(_id_for(set_name), set_name, roles, groups, images)}
 
-## An edited set keeps its id (and so replaces itself) as long as it stays
-## where it is; anything else gets a fresh id that is not taken there yet.
+## An edited set keeps its id (and so replaces itself, here and on the
+## server); a new one gets a fresh id that no listed set has yet.
 func _id_for(set_name: String) -> String:
-	if not _current.is_empty() and _current["storage"] == _storage_id:
+	if not _current.is_empty():
 		return _current["set"].id
 	var base := ContentLoader.make_id(set_name)
 	var id := base
@@ -746,7 +830,7 @@ func _id_for(set_name: String) -> String:
 
 func _is_id_taken(id: String) -> bool:
 	for entry in _entries:
-		if entry["storage"] == _storage_id and entry["set"].id == id:
+		if entry["set"].id == id:
 			return true
 	return false
 
@@ -754,48 +838,65 @@ func _is_id_taken(id: String) -> bool:
 # Saving and deleting
 # ---------------------------------------------------------------------------
 
-## A successful save leads straight back to where the editor was opened
-## from (closed). A form that can't be saved can't get here through the
-## button (see _update_save_enabled()); what can still go wrong is the
-## server refusing, and that keeps the form open with the reason.
+## Saving stays in the editor: the form is now the saved set - listed and
+## selected in the picker, so it can be changed further, duplicated or
+## deleted. A form that can't be saved can't get here through the button
+## (see _update_save_enabled()); what can still go wrong is the server
+## refusing, which is shown as the reason.
+##
+## The set is always stored on this device. "Server" puts it on the
+## server as well; "Lokal" takes it off there again if it was on it. The
+## server comes first: if it refuses, nothing has changed anywhere.
 func _save() -> void:
 	var built := _build_set()
 	if built.has("error"):
 		return
 	var set: ContentSet = built["set"]
+	var on_server: bool = _storage_id == STORAGE_SERVER
 
-	if _storage_id == STORAGE_LOCAL:
-		var error := ContentLoader.save_to_directory(set, ContentLibrary.LOCAL_DIR)
-		if error != "":
-			_status_label.text = _readable(error)
-			return
-	else:
+	if on_server:
 		_status_label.text = "Lädt hoch..."
-		var reply: Dictionary = await _server_request({"type": "save_content_set", "token": _password_edit.text, "set": set.to_dict()})
+		var reply: Dictionary = await _server_request({"type": "save_content_set", "token": _password(), "set": set.to_dict()})
 		if reply.get("type") != "content_set_saved":
 			_status_label.text = _reply_error(reply)
 			return
-		_save_password(_password_edit.text)
-	closed.emit()
+		_save_password(_password())
+	elif not _current.is_empty() and _current["on_server"]:
+		if not await _delete_on_server(set.id):
+			return
 
+	var error := ContentLoader.save_to_directory(set, ContentLibrary.LOCAL_DIR)
+	if error != "":
+		_status_label.text = _readable(error)
+		return
+	_status_label.text = ""
+	_current = {"set": set, "local": true, "on_server": on_server, "complete": true}
+	await _reload_entries(set.id)
+
+## Deletes the set everywhere it is stored.
 func _delete() -> void:
 	if _current.is_empty():
 		return
 	var set: ContentSet = _current["set"]
-	if _current["storage"] == STORAGE_LOCAL:
+	if _current["on_server"] and not await _delete_on_server(set.id):
+		return
+	if _current["local"]:
 		var error := ContentLoader.delete_from_directory(set.id, ContentLibrary.LOCAL_DIR)
 		if error != "":
 			_status_label.text = _readable(error)
 			return
-	else:
-		var reply: Dictionary = await _server_request({"type": "delete_content_set", "token": _password_edit.text, "id": set.id})
-		if reply.get("type") != "content_set_deleted":
-			_status_label.text = _reply_error(reply)
-			return
-		_save_password(_password_edit.text)
 	_start_new_set()
-	_status_label.text = "Gelöscht."
 	await _reload_entries()
+
+## False, with the reason shown, if the server refused. A set the server
+## no longer has counts as taken off.
+func _delete_on_server(set_id: String) -> bool:
+	var reply: Dictionary = await _server_request({"type": "delete_content_set", "token": _password(), "id": set_id})
+	if reply.get("type") != "content_set_deleted" and reply.get("reason") != "file_not_found":
+		_status_label.text = _reply_error(reply)
+		return false
+	_save_password(_password())
+	return true
 
 func _reply_error(reply: Dictionary) -> String:
 	if reply.is_empty():
@@ -811,6 +912,11 @@ func _server_request(message: Dictionary) -> Dictionary:
 # The server password is remembered on this device after it was accepted
 # once, in plain text next to the private sets - convenience for the one
 # person curating a hobby server, not a vault.
+## As typed, minus the blanks or line break a pasted password tends to
+## bring along.
+func _password() -> String:
+	return _password_edit.text.strip_edges()
+
 func _load_password() -> String:
 	var config := ConfigFile.new()
 	if config.load(settings_path) != OK:
