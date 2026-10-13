@@ -19,6 +19,7 @@ signal game_started
 signal event_emitted(event: MemoryEvent)
 ## Progress of the consensus "Noch ein Spiel" vote on the end dialog.
 signal advance_votes_updated(count: int, total: int)
+signal end_votes_updated(count: int, total: int)
 
 ## null while no Partie is running (lobby stage). Hidden cards carry no
 ## content here - the server strips it (HolidayMemoryStateFilter).
@@ -49,6 +50,11 @@ func flip_card(_player_id: int, position: int) -> String:
 func play_again() -> void:
 	send({"type": "play_again"})
 
+## This player's vote to end the running Partie - it ends once everyone
+## has cast theirs.
+func end_game() -> void:
+	send({"type": "end_game"})
+
 func return_to_lobby() -> void:
 	send({"type": "return_to_lobby"})
 
@@ -70,6 +76,8 @@ func _on_game_message(message_type: String, data: Dictionary) -> void:
 			_emit_events(data["events"])
 		"advance_update":
 			advance_votes_updated.emit(int(data["count"]), int(data["total"]))
+		"end_update":
+			end_votes_updated.emit(int(data["count"]), int(data["total"]))
 
 func _emit_events(events_data: Array) -> void:
 	for e in events_data:

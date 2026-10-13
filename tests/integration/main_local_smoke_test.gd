@@ -103,7 +103,7 @@ func _run() -> bool:
 	await process_frame
 	var test_item := -1
 	for i in range(content_set_option.item_count):
-		if content_set_option.get_item_text(i) == ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME:
+		if content_set_option.get_item_text(i) == TEST_SET_NAME:
 			test_item = i
 	if test_item == -1:
 		print("FAIL: this device's private sets must appear in the setup screen even without a server")
@@ -286,5 +286,26 @@ func _run() -> bool:
 	if board_view.card_at(0).text != "?":
 		print("FAIL: 'play again' must deal a fresh, face-down board")
 		ok = false
+
+	# "Beenden": one person decides here, so no vote counter - but the
+	# click asks first, and only a yes leads back to the setup.
+	var quit_button: Button = game_screen.quit_button
+	if not quit_button.visible or quit_button.text != "Beenden":
+		print("FAIL: a local game must offer a plain 'Beenden', got '%s'" % quit_button.text)
+		ok = false
+	quit_button.pressed.emit()
+	if ConfirmDialog.open_dialog == null or not game_screen.visible:
+		print("FAIL: a local 'Beenden' must ask before it ends the game")
+		ok = false
+	else:
+		ConfirmDialog.open_dialog.cancel()
+		if not game_screen.visible:
+			print("FAIL: cancelling the question must leave the game running")
+			ok = false
+		quit_button.pressed.emit()
+		ConfirmDialog.open_dialog.confirm()
+		if game_screen.visible or not setup_panel.visible:
+			print("FAIL: confirming 'Beenden' must lead back to the local setup")
+			ok = false
 
 	return ok

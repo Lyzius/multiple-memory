@@ -28,6 +28,8 @@ const MODE_LOCAL := "local"
 const LOCAL_BUTTON := "Lokal"
 const EDIT_SETS_BUTTON := "Sets bearbeiten"
 const MEMORY_SET_LABEL := "Memory-Set"
+## What a guest reads when the host plays only part of a set.
+const GUEST_GROUPS_FORMAT := "%s (%d Gruppen)"
 const SET_OPTION_WIDTH := 280
 const GAME_ERROR_MESSAGES := {
 	"invalid_player_count": "Für ein Spiel werden mindestens 2 Spieler gebraucht.",
@@ -38,13 +40,15 @@ const GAME_ERROR_MESSAGES := {
 var edit_sets_button: Button
 
 var _available_sets: Array = []
-## Parallel to _set_option's items: {"id", "name", "role_ids", "custom_set"}
-## - custom_set is the full set for one of this device's private sets, {}
-## for a public one.
+## Parallel to _set_option's items: {"id", "name", "role_ids", "groups"
+## ([{"id", "name"}], the playable ones), "custom_set"} - custom_set is
+## the full set for one of this device's private sets, {} for a public
+## one.
 var _host_choices: Array = []
 var _private_selected: bool = false
 var _set_option: OptionButton
 var _set_display_label: Label
+var _group_box: GroupSelectionBox
 
 ## Called explicitly right after .new(), before this is added to the tree.
 func build_ui() -> void:
@@ -72,12 +76,13 @@ func _create_client() -> LobbyClient:
 func _request_start() -> void:
 	(client as MemoryNetworkController).start_game()
 
-## The host picks the memory set; a guest sees the host's current choice,
-## live.
+## The host picks the memory set and which of its groups are played;
+## a guest sees the host's current choice, live.
 func _build_options(options_box: VBoxContainer, host: bool) -> void:
 	_private_selected = false
 	_set_option = null
 	_set_display_label = null
+	_group_box = null
 
 	var label := Label.new()
 	label.text = MEMORY_SET_LABEL
@@ -90,6 +95,15 @@ func _build_options(options_box: VBoxContainer, host: bool) -> void:
 		_set_option.item_selected.connect(_on_set_selected)
 		options_box.add_child(_set_option)
 		DropdownStyle.apply(_set_option)
+
+		var group_spacer := Control.new()
+		group_spacer.custom_minimum_size = Vector2(0, LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
+		options_box.add_child(group_spacer)
+		_group_box = GroupSelectionBox.new()
+		_group_box.picker.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
+		_group_box.choose_button.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
+		_group_box.changed.connect(_send_config)
+		options_box.add_child(_group_box)
 	else:
 		_set_display_label = Label.new()
 		_set_display_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -102,8 +116,12 @@ func _update_options(data: Dictionary) -> void:
 	_available_sets = data.get("available_sets", [])
 	var config: Dictionary = data.get("config", {})
 	var selected_set_id: String = str(config.get("content_set_id", ""))
+	var selection: Dictionary = config.get("group_selection", {})
 	if _set_display_label != null:
 		_set_display_label.text = str(config.get("content_set_name", ""))
+		var played: int = _played_group_count(selected_set_id, selection)
+		if played > 0:
+			_set_display_label.text = GUEST_GROUPS_FORMAT % [_set_display_label.text, played]
 	if _set_option == null:
 		return
 
@@ -116,7 +134,7 @@ func _update_options(data: Dictionary) -> void:
 		var role_ids: Array = []
 		for role in set_meta["roles"]:
 			role_ids.append(role["id"])
-		_host_choices.append({"id": str(set_meta["id"]), "name": str(set_meta["name"]), "role_ids": role_ids, "custom_set": {}})
+		_host_choices.append({"id": str(set_meta["id"]), "name": str(set_meta["name"]), "role_ids": role_ids, "groups": set_meta.get("groups", []), "custom_set": {}})
 	for set in ContentLibrary.load_local():
 		# A set that is on the server too is listed once, as the server's.
 		if not set.is_playable() or server_ids.has(set.id):
@@ -124,7 +142,7 @@ func _update_options(data: Dictionary) -> void:
 		var role_ids: Array = []
 		for role in set.roles:
 			role_ids.append(role.id)
-		_host_choices.append({"id": set.id, "name": ContentLibrary.PRIVATE_NAME_FORMAT % set.name, "role_ids": role_ids, "custom_set": set.to_dict()})
+		_host_choices.append({"id": set.id, "name": set.name, "role_ids": role_ids, "groups": groups_of(set), "custom_set": set.to_dict()})
 
 	_set_option.clear()
 	for i in range(_host_choices.size()):
@@ -133,10 +151,44 @@ func _update_options(data: Dictionary) -> void:
 		# a public set that happens to share its id comes first in the list.
 		if _host_choices[i]["id"] == selected_set_id and _host_choices[i]["custom_set"].is_empty() != _private_selected:
 			_set_option.select(i)
+			_group_box.set_groups(_host_choices[i]["groups"], _host_choices[i]["role_ids"].size())
+			_group_box.apply_selection(selection)
 
-## Every role and every group of the chosen set take part - the same
-## configuration the local setup screen starts with.
+## A set's playable groups as GroupSelectionBox takes them.
+static func groups_of(set: ContentSet) -> Array:
+	var groups: Array = []
+	for group in set.playable_groups():
+		groups.append({"id": group.id, "name": group.name})
+	return groups
+
+## How many groups the host's choice comes to, for a guest to read - 0 if
+## that is simply the whole set (or can't be told: a host's private set
+## is not in the server's list).
+func _played_group_count(set_id: String, selection: Dictionary) -> int:
+	var count: int = GroupSelectionBox.count_of(selection)
+	if count > 0:
+		return count
+	var excluded: Array = GroupSelectionBox.excluded_of(selection)
+	if excluded.is_empty():
+		return 0
+	for set_meta in _available_sets:
+		if str(set_meta["id"]) == set_id:
+			return maxi(int(set_meta.get("group_count", 0)) - excluded.size(), 0)
+	return 0
+
+## A different set has different groups to choose from: nothing is left
+## out any more, and a count the new set is too small for falls back to
+## "Alle".
 func _on_set_selected(index: int) -> void:
 	var choice: Dictionary = _host_choices[index]
 	_private_selected = not choice["custom_set"].is_empty()
-	(client as MemoryNetworkController).configure_game(choice["id"], choice["role_ids"], {"mode": "all"}, choice["custom_set"])
+	_group_box.set_groups(choice["groups"], choice["role_ids"].size())
+	_send_config()
+
+## Every role of the chosen set takes part, with as many of its groups as
+## chosen - the same configuration the local setup screen starts with.
+func _send_config() -> void:
+	if _set_option.selected < 0 or _set_option.selected >= _host_choices.size():
+		return
+	var choice: Dictionary = _host_choices[_set_option.selected]
+	(client as MemoryNetworkController).configure_game(choice["id"], choice["role_ids"], _group_box.group_selection(), choice["custom_set"])

@@ -24,8 +24,6 @@ const SERVER_DIR := "user://server_content/"
 ## there once - so one that was deleted since does not come back.
 const SEEDED_MARKER := ".seeded"
 
-## How a private set is marked wherever it is listed next to public ones.
-const PRIVATE_NAME_FORMAT := "%s (privat)"
 
 static func load_local() -> Array[ContentSet]:
 	return ContentLoader.load_all(LOCAL_DIR)

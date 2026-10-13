@@ -1,0 +1,157 @@
+## Covers playing with only part of a set and what goes with a big one:
+##   - GroupSelectionBox offers a few fixed sizes below the set's total plus
+##     "Alle", each with the number of cards it makes, lets groups be left
+##     out, and turns all that into MemoryRules' group selection
+##   - a game started with such a selection is dealt from exactly those
+##     groups
+##   - BoardView arranges even a very large board within the area it is
+##     given, by making the cards smaller
+##   - a card always shows its whole text (CardTextFitter)
+## Run with:
+##   godot --headless --path . --script res://tests/integration/group_count_smoke_test.gd
+extends SceneTree
+
+func _initialize() -> void:
+	var ok: bool = await _run()
+	print("---- Group Count Smoke Test Result ----")
+	print("PASS" if ok else "FAIL")
+	quit(0 if ok else 1)
+
+func _fail(reason: String) -> bool:
+	print("FAIL: %s" % reason)
+	return false
+
+func _item_texts(option: OptionButton) -> Array:
+	var texts: Array = []
+	for i in range(option.item_count):
+		texts.append(option.get_item_text(i))
+	return texts
+
+func _run() -> bool:
+	var roles: Array[ContentRole] = [
+		ContentRole.new("a", ContentRole.TYPE_TEXT, "A"),
+		ContentRole.new("b", ContentRole.TYPE_TEXT, "B"),
+		ContentRole.new("c", ContentRole.TYPE_TEXT, "C"),
+	]
+	var groups: Array[ContentGroup] = []
+	for i in range(28):
+		groups.append(ContentGroup.new("g%d" % i, "G%d" % i, {"a": "a%d" % i, "b": "b%d" % i, "c": "c%d" % i}))
+	var set := ContentSet.new("gross", "Gross", roles, groups)
+
+	# --- The count: benchmarks below the total, then all, with card counts ---
+	var box := GroupSelectionBox.new()
+	root.add_child(box)
+	await process_frame
+	box.set_groups(MemoryLobbyView.groups_of(set), set.roles.size())
+	var expected := ["6 (18 Karten)", "12 (36 Karten)", "20 (60 Karten)", "Alle 28 (84 Karten)"]
+	if _item_texts(box.picker) != expected:
+		return _fail("28 groups of 3 must offer %s, got %s" % [expected, _item_texts(box.picker)])
+	if box.picker.selected_count() != 0 or box.group_selection() != {"mode": MemoryRules.MODE_ALL}:
+		return _fail("the box must start on all groups")
+	box.picker.select_count(12)
+	if box.group_selection() != {"mode": MemoryRules.MODE_RANDOM_COUNT, "count": 12}:
+		return _fail("a chosen size must stand for that many groups drawn at random")
+
+	# --- Leaving groups out: asked in a dialog, the count then refers to the rest ---
+	var changes := [0]
+	box.changed.connect(func(): changes[0] += 1)
+	box.choose_button.pressed.emit()
+	var dialog := GroupExclusionDialog.open_dialog
+	if dialog == null:
+		return _fail("'Gruppen auswählen' must open the list of groups")
+	for i in range(10):
+		dialog.set_included("g%d" % i, false)
+	dialog.apply()
+	if changes[0] != 1 or box.remaining_count() != 18:
+		return _fail("leaving 10 of 28 groups out must leave 18 and report one change")
+	if _item_texts(box.picker) != ["6 (18 Karten)", "12 (36 Karten)", "Alle 18 (54 Karten)"]:
+		return _fail("the sizes must refer to the groups that are left, got %s" % [_item_texts(box.picker)])
+	var selection: Dictionary = box.group_selection()
+	if selection.get("count") != 12 or selection.get(MemoryRules.EXCLUDED_KEY, []).size() != 10:
+		return _fail("the selection must carry the count and the groups left out, got %s" % selection)
+	if not box.choose_button.text.contains("18 von 28"):
+		return _fail("the button must say how many groups are still in, got '%s'" % box.choose_button.text)
+
+	# What a waiting room shows is what the room is configured with.
+	var mirror := GroupSelectionBox.new()
+	root.add_child(mirror)
+	mirror.set_groups(MemoryLobbyView.groups_of(set), set.roles.size())
+	mirror.apply_selection(selection)
+	if mirror.group_selection() != selection:
+		return _fail("a selection must be shown again exactly as it was made")
+
+	# --- A game is dealt from exactly the groups chosen ---
+	var controller := LocalGameController.new()
+	var error: String = controller.start_game(set, ["a", "b", "c"], selection, [1, 2], {1: "A", 2: "B"}, 7)
+	if error != "" or controller.state.cards.size() != 36:
+		return _fail("12 groups of 3 must deal 36 cards (error '%s')" % error)
+	for card in controller.state.cards:
+		if selection[MemoryRules.EXCLUDED_KEY].has(card.group_id):
+			return _fail("a group that was left out must not be dealt (%s)" % card.group_id)
+	error = controller.start_game(set, ["a", "b", "c"], {"mode": MemoryRules.MODE_ALL, MemoryRules.EXCLUDED_KEY: selection[MemoryRules.EXCLUDED_KEY]}, [1, 2], {1: "A", 2: "B"}, 7)
+	if error != "" or controller.state.cards.size() != 54:
+		return _fail("'Alle' with 10 groups left out must deal the other 18 (error '%s')" % error)
+
+	# A different set starts without anything left out.
+	box.set_groups([{"id": "x", "name": "X"}, {"id": "y", "name": "Y"}], 2)
+	if box.remaining_count() != 2 or box.group_selection() != {"mode": MemoryRules.MODE_ALL}:
+		return _fail("another set must start with all of its groups")
+
+	# --- The whole board stays within the area it is given ---
+	var board := BoardView.new()
+	root.add_child(board)
+	board.available_width = 1000.0
+	board.available_height = 600.0
+	board.build(200)
+	await process_frame
+	await process_frame
+	var needed: Vector2 = board.get_combined_minimum_size()
+	if needed.x > 1000.0 or needed.y > 600.0:
+		return _fail("200 cards must be arranged within 1000x600, need %s" % needed)
+	if board.card_at(0).custom_minimum_size.x < BoardView.MIN_CARD_EDGE:
+		return _fail("cards must not get smaller than the minimum")
+	board.build(16)
+	await process_frame
+	if board.columns != 4 or board.card_at(0).custom_minimum_size.x != BoardView.MAX_CARD_EDGE:
+		return _fail("a small board must stay a square of full-size cards, is %d columns of %s" % [board.columns, board.card_at(0).custom_minimum_size])
+	# Where there is room, a board is a full rectangle, wider than high
+	# and as close to a square as the card count allows.
+	board.available_width = 1248.0
+	board.available_height = 760.0
+	for expectation in [[24, 6], [40, 8], [12, 4], [36, 6], [18, 6]]:
+		board.build(expectation[0])
+		if board.columns != expectation[1] or board.card_at(0).custom_minimum_size.x < MemoryCardView.CARD_SIZE.x:
+			return _fail("%d cards must be laid out in %d columns of large cards, got %d columns of %s" % [expectation[0], expectation[1], board.columns, board.card_at(0).custom_minimum_size])
+	board.build(24)
+	if board.card_at(0).custom_minimum_size.x != BoardView.MAX_CARD_EDGE:
+		return _fail("with room to spare the cards must grow to their largest size, are %s" % board.card_at(0).custom_minimum_size)
+
+	# --- A card always shows its whole text ---
+	var font: Font = ThemeDB.fallback_font
+	var room := 82.0
+	for content in ["Kreis", "Vereinigte Arabische Emirate", "Donaudampfschifffahrtsgesellschaft", "Sankt Kitts und Nevis", "Baden-Württemberg"]:
+		var fitted: Dictionary = CardTextFitter.fit(content, font, 16, 8, room, room)
+		var lines: PackedStringArray = fitted["text"].split("\n")
+		for line in lines:
+			if font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fitted["font_size"]).x > room:
+				return _fail("'%s': the line '%s' is wider than the card" % [content, line])
+		if lines.size() * font.get_height(fitted["font_size"]) > room:
+			return _fail("'%s' must fit the card's height, needs %d lines at size %d" % [content, lines.size(), fitted["font_size"]])
+		var joined: String = fitted["text"].replace("-\n", "").replace("\n", " ")
+		if joined.replace(" ", "").replace("-", "") != content.replace(" ", "").replace("-", ""):
+			return _fail("'%s' must be shown whole, got '%s'" % [content, fitted["text"]])
+	if CardTextFitter.fit("Kreis", font, 16, 8, room, room) != {"text": "Kreis", "font_size": 16}:
+		return _fail("a short text must stay as it is, at full size")
+	if CardTextFitter.break_points("Donaudampfschiff") != [2, 5, 10]:
+		return _fail("words must be split at syllables (Do-nau-dampf-schiff), got %s" % [CardTextFitter.break_points("Donaudampfschiff")])
+	if CardTextFitter.break_points("Hauptstadt") != [5]:
+		return _fail("letters spoken together must stay together (Haupt-stadt), got %s" % [CardTextFitter.break_points("Hauptstadt")])
+
+	# On an actual card: all of it, on several lines.
+	var card := MemoryCardView.new()
+	root.add_child(card)
+	card.show_revealed("Vereinigte Arabische Emirate")
+	await create_timer(0.3).timeout
+	if card.content_text() != "Vereinigte Arabische Emirate" or not card.text.contains("\n") or card.is_hidden():
+		return _fail("a long text must be shown on several lines, got '%s'" % card.text)
+	return true

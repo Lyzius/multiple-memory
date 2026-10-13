@@ -114,6 +114,30 @@ func _run() -> bool:
 	if main_a._board_view.card_at(0).text != "?":
 		return _fail("the new Partie must start with a fully face-down board")
 
+	# --- "Beenden" during a Partie needs both votes too, then everyone is
+	# back in the waiting room ---
+	var quit_a: Button = main_a._game_screen.quit_button
+	var quit_b: Button = main_b._game_screen.quit_button
+	if not quit_a.visible or quit_a.text != "Beenden (0/2)":
+		return _fail("a running online Partie must offer 'Beenden (0/2)', got '%s'" % quit_a.text)
+	quit_a.pressed.emit()
+	if ConfirmDialog.open_dialog != null:
+		return _fail("where everyone has to agree, 'Beenden' is a vote - no extra question")
+	if not await _wait_until(func(): return quit_b.text == "Beenden (1/2)"):
+		return _fail("a vote to end must show up as (1/2) on the other player's button")
+	if not room.started or not main_a._game_screen.visible:
+		return _fail("one vote alone must not end the Partie")
+	quit_b.pressed.emit()
+	if not await _wait_until(func(): return main_a._lobby.visible and main_b._lobby.visible 			and screen_a.is_in_waiting_room() and screen_b.is_in_waiting_room()):
+		return _fail("once everyone voted to end, both clients must be back in the waiting room")
+	if room.started:
+		return _fail("the ended Partie must be gone on the server")
+	screen_a._start_button.pressed.emit()
+	if not await _wait_until(func(): return main_a._game_screen.visible and main_b._game_screen.visible):
+		return _fail("after ending a Partie the host must be able to start the next one")
+	if quit_a.disabled or quit_a.text != "Beenden (0/2)":
+		return _fail("a new Partie must start with a fresh 'Beenden' vote")
+
 	# --- Bob leaves mid-game: Alice lands back in the waiting room ---
 	main_b._online.disconnect_from_server()
 	if not await _wait_until(func(): return main_b._lobby.visible and not screen_b.is_in_waiting_room()):

@@ -59,6 +59,7 @@ const INITIAL_GROUPS := 2
 
 const NEW_SET_ITEM := "Neues Set"
 const SERVER_NAME_FORMAT := "%s (Server)"
+const LOCAL_NAME_FORMAT := "%s (Lokal)"
 const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
 const MEMBER_PLACEHOLDER_FORMAT := "Gruppenmitglied %d"
 const PICTURES_TOO_LARGE := "set_images_too_large"
@@ -295,7 +296,7 @@ func _reload_entries(select_id: String = "") -> void:
 	_rebuild_picker(select_id)
 
 func _listed_name(entry: Dictionary) -> String:
-	return (SERVER_NAME_FORMAT if entry["on_server"] else ContentLibrary.PRIVATE_NAME_FORMAT) % entry["set"].name
+	return (SERVER_NAME_FORMAT if entry["on_server"] else LOCAL_NAME_FORMAT) % entry["set"].name
 
 func _rebuild_picker(select_id: String) -> void:
 	if select_id == "" and not _current.is_empty():

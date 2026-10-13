@@ -174,7 +174,7 @@ func _run() -> bool:
 	editor._save_button.pressed.emit()
 	if not FileAccess.file_exists(local_path):
 		return _fail("saving locally must write %s (status: '%s')" % [local_path, editor._status_label.text])
-	if not editor.visible or editor._picker.get_item_text(editor._picker.selected) != ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME:
+	if not editor.visible or editor._picker.get_item_text(editor._picker.selected) != SetEditorView.LOCAL_NAME_FORMAT % TEST_SET_NAME:
 		return _fail("saving must stay in the editor, with the saved set selected")
 	if editor._delete_button.disabled or editor._duplicate_button.disabled or editor._status_label.text != "":
 		return _fail("a set just saved must be deletable and duplicable, without any message")
@@ -201,8 +201,8 @@ func _run() -> bool:
 		return -1
 	if not await _wait_until(func(): return main.get_node("SetupPanel").visible):
 		return _fail("'Lokal' must lead to the local setup once the sets are loaded")
-	if option_index.call(ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME) == -1:
-		return _fail("a privately saved set must be selectable in the local setup, marked as private")
+	if option_index.call(TEST_SET_NAME) == -1:
+		return _fail("a privately saved set must be selectable in the local setup, under its plain name")
 	if option_index.call(example.name) == -1:
 		return _fail("the local setup must offer the server's sets as soon as it appears")
 	# A server set is fetched in full when the game starts.
@@ -220,7 +220,7 @@ func _run() -> bool:
 	main._show_lobby()
 
 	# --- Reopening it: rows show their pictures ---
-	var local_item := ContentLibrary.PRIVATE_NAME_FORMAT % TEST_SET_NAME
+	var local_item := SetEditorView.LOCAL_NAME_FORMAT % TEST_SET_NAME
 	_open_editor()
 	_pick(local_item)
 	var first_row: Control = editor._groups_box.get_child(0)
@@ -423,7 +423,7 @@ func _run() -> bool:
 	var play_names: Array = []
 	for choice in await main._load_set_choices():
 		play_names.append(choice["name"])
-	if not play_names.has(TEST_SET_NAME) or play_names.has(local_item):
+	if play_names.count(TEST_SET_NAME) != 1:
 		return _fail("a set that is on the server too must be offered for play once, got %s" % [play_names])
 	editor.closed.emit()
 	if not FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):

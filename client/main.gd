@@ -42,9 +42,12 @@ var _board_view: BoardView
 var _set_editor: SetEditorView
 var _player_count_control: SegmentedControl
 ## What the local setup offers, parallel to _content_set_option's items:
-## {"name": String, "set": ContentSet or null, "server_id": String}. A
-## server set (server_id != "") has no "set" until it was fetched once.
+## {"name": String, "set": ContentSet or null, "server_id": String,
+## "groups": [{"id", "name"}], "group_size": int}. A server set (server_id
+## != "") has no "set" until it was fetched once.
 var _set_choices_list: Array = []
+var _group_box: GroupSelectionBox
+var _last_group_selection: Dictionary = {}
 ## Server sets fetched in full so far: id -> ContentSet.
 var _server_sets: Dictionary = {}
 var _player_colors: Dictionary = {}  # player_id -> GameColors.PLAYER_COLORS index, set at game start
@@ -78,13 +81,16 @@ func _ready() -> void:
 
 	_game_screen = GameScreen.new()
 	_game_screen.advance_pressed.connect(_on_play_again_pressed)
+	_game_screen.quit_requested.connect(_on_quit_requested)
 	_game_screen.back_to_lobby_pressed.connect(_on_back_from_end_dialog)
 	add_child(_game_screen)
 	_board_view = BoardView.new()
 	_board_view.card_pressed.connect(_on_card_pressed)
 	_game_screen.board_slot.add_child(_board_view)
-	# On a narrow, upright screen the board uses fewer columns.
+	# The board arranges itself within the room it has: fewer columns on
+	# a narrow, upright screen, smaller cards for a big set.
 	_game_screen.resized.connect(_fit_board)
+	_game_screen.board_area_changed.connect(_fit_board)
 
 	_lobby = MemoryLobbyView.new()
 	_lobby.build_ui()
@@ -164,11 +170,11 @@ func _load_set_choices() -> Array:
 		server_ids[set_meta["id"]] = true
 		if not set_meta["playable"]:
 			continue
-		choices.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"]})
+		choices.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"], "groups": set_meta["groups"], "group_size": set_meta["group_size"]})
 	for set in ContentLibrary.load_local():
 		if not set.is_playable() or server_ids.has(set.id):
 			continue
-		choices.append({"name": ContentLibrary.PRIVATE_NAME_FORMAT % set.name, "set": set, "server_id": ""})
+		choices.append({"name": set.name, "set": set, "server_id": "", "groups": MemoryLobbyView.groups_of(set), "group_size": set.roles.size()})
 	return choices
 
 ## Keeps whatever was selected selected, as far as it is still there.
@@ -184,6 +190,17 @@ func _set_choices(choices: Array) -> void:
 		if choices[i]["name"] == selected_name:
 			_content_set_option.select(i)
 	_start_button.disabled = choices.is_empty()
+	_update_group_box()
+
+## Which groups there are to choose from depends on the chosen set.
+func _update_group_box(_index: int = 0) -> void:
+	var groups: Array = []
+	var group_size := 0
+	if _content_set_option.selected >= 0 and _content_set_option.selected < _set_choices_list.size():
+		var choice: Dictionary = _set_choices_list[_content_set_option.selected]
+		groups = choice.get("groups", [])
+		group_size = int(choice.get("group_size", 0))
+	_group_box.set_groups(groups, group_size)
 
 ## The parts of the local setup screen that are shared components rather
 ## than plain scene nodes: the same title as on the start screen, and the
@@ -202,6 +219,14 @@ func _build_setup_header() -> void:
 	_player_count_control.setup(count_options)
 	_player_count_control.selected.connect(_rebuild_player_name_fields)
 	$SetupPanel/PlayerCountLabel.add_sibling(_player_count_control)
+
+	# Below the set: which and how many of its groups to play with.
+	var group_spacer := Control.new()
+	group_spacer.custom_minimum_size = Vector2(0, LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
+	_content_set_option.add_sibling(group_spacer)
+	_group_box = GroupSelectionBox.new()
+	group_spacer.add_sibling(_group_box)
+	_content_set_option.item_selected.connect(_update_group_box)
 
 ## The same rule as LobbyScreen's box - a box centered on the screen, the
 ## title its first line - but sized for the most this screen can ever
@@ -277,20 +302,21 @@ func _on_start_pressed() -> void:
 		player_names[id] = name_field.text if name_field.text != "" else name_field.placeholder_text
 		player_colors[id] = color_picker.selected_index()
 
-	var error := _start_game(set, player_ids, player_names, player_colors)
+	var error := _start_game(set, _group_box.group_selection(), player_ids, player_names, player_colors)
 	if error != "":
 		_setup_error_label.text = "Fehler beim Start: %s" % error
 
-func _start_game(set: ContentSet, player_ids: Array, player_names: Dictionary, player_colors: Dictionary) -> String:
+func _start_game(set: ContentSet, group_selection: Dictionary, player_ids: Array, player_names: Dictionary, player_colors: Dictionary) -> String:
 	var active_role_ids: Array = []
 	for role in set.roles:
 		active_role_ids.append(role.id)
 
-	var error := _local_controller.start_game(set, active_role_ids, {"mode": "all"}, player_ids, player_names, randi())
+	var error := _local_controller.start_game(set, active_role_ids, group_selection, player_ids, player_names, randi())
 	if error != "":
 		return error
 
 	_last_set = set
+	_last_group_selection = group_selection
 	_last_player_ids = player_ids
 	_last_player_names = player_names
 	_last_player_colors = player_colors
@@ -316,6 +342,7 @@ func _on_online_game_started(controller: MemoryNetworkController, player_colors:
 	if controller != _online:
 		controller.event_emitted.connect(_on_event)
 		controller.advance_votes_updated.connect(_game_screen.update_advance_votes)
+		controller.end_votes_updated.connect(_game_screen.update_quit_votes)
 	_online = controller
 	_controller = controller
 	_player_colors = player_colors
@@ -334,6 +361,9 @@ func _prepare_game_screen(images: Dictionary) -> void:
 	_game_screen.close_end_dialog()
 	_board_view.set_images(images)
 	_board_view.build(_controller.state.cards.size())
+	# "Beenden": online everyone has to agree, locally one click (and a
+	# "really?") is enough.
+	_game_screen.enable_quit(_controller.state.players.size() if _online != null else 1)
 	_fit_board()
 	# A local start's GameStartedEvent handler already filled the player
 	# bar, but before this game's colors were known - redo it with them.
@@ -341,6 +371,7 @@ func _prepare_game_screen(images: Dictionary) -> void:
 
 func _fit_board() -> void:
 	_board_view.available_width = _game_screen.size.x - 2 * BOARD_SIDE_MARGIN
+	_board_view.available_height = _game_screen.board_area().y
 
 ## Online only the player on turn may flip; whatever the server still
 ## rejects simply does not happen.
@@ -359,7 +390,16 @@ func _on_play_again_pressed() -> void:
 	if _online != null:
 		_online.play_again()
 	else:
-		_start_game(_last_set, _last_player_ids, _last_player_names, _last_player_colors)
+		_start_game(_last_set, _last_group_selection, _last_player_ids, _last_player_names, _last_player_colors)
+
+## Online this is only this player's vote - the server drops the Partie
+## once everyone has cast theirs, and its lobby update brings every client
+## back to the waiting room. Locally the click was confirmed already.
+func _on_quit_requested() -> void:
+	if _online != null:
+		_online.end_game()
+	else:
+		_show_setup()
 
 func _on_back_from_end_dialog() -> void:
 	if _online != null:

@@ -9,14 +9,23 @@ static func request(tree: SceneTree, server_url: String, message: Dictionary) ->
 	return await NetworkRequest.send(tree, server_url, message)
 
 ## The server's sets as [{"id": String, "name": String, "playable":
-## bool}], or [] if it can't be reached. Names only - get_set() fetches
+## bool, "groups": [{"id", "name"}] (the playable ones), "group_size":
+## int (cards per group)}], or [] if it can't be reached. Names only - get_set() fetches
 ## one in full. A set saved unfinished is not playable yet.
 static func list_sets(tree: SceneTree, server_url: String) -> Array:
 	var reply: Dictionary = await request(tree, server_url, {"type": "list_content_sets"})
 	var sets: Array = []
 	if reply.get("type") == "content_sets":
 		for set_data in reply["sets"]:
-			sets.append({"id": str(set_data.get("id", "")), "name": str(set_data.get("name", "")), "playable": bool(set_data.get("playable", true))})
+			var groups = set_data.get("playable_groups", [])
+			var roles = set_data.get("roles", [])
+			sets.append({
+				"id": str(set_data.get("id", "")),
+				"name": str(set_data.get("name", "")),
+				"playable": bool(set_data.get("playable", true)),
+				"groups": groups if typeof(groups) == TYPE_ARRAY else [],
+				"group_size": roles.size() if typeof(roles) == TYPE_ARRAY else 0,
+			})
 	return sets
 
 ## One of the server's sets in full, pictures included; null if it can't

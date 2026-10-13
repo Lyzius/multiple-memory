@@ -38,6 +38,8 @@ func _on_game_message(peer_id: int, message_type: String, data: Dictionary) -> v
 			_handle_play_again(peer_id)
 		"return_to_lobby":
 			_handle_return_to_lobby(peer_id)
+		"end_game":
+			_handle_end_game(peer_id)
 		"list_content_sets":
 			_handle_list_content_sets(peer_id)
 		"get_content_set":
@@ -57,8 +59,16 @@ func _lobby_extras(room: Room) -> Dictionary:
 		var roles_meta: Array = []
 		for role in set.roles:
 			roles_meta.append({"id": role.id, "content_type": role.content_type, "label": role.label})
-		sets_meta.append({"id": set.id, "name": set.name, "group_count": set.playable_groups().size(), "roles": roles_meta})
+		sets_meta.append({"id": set.id, "name": set.name, "group_count": set.playable_groups().size(), "groups": _groups_meta(set), "roles": roles_meta})
 	return {"available_sets": sets_meta, "config": (room as HolidayMemoryRoom).lobby_config()}
+
+## The groups a Partie can be dealt from, by id and name - what a host
+## needs to choose which of them take part.
+func _groups_meta(set: ContentSet) -> Array:
+	var groups: Array = []
+	for group in set.playable_groups():
+		groups.append({"id": group.id, "name": group.name})
+	return groups
 
 ## No reconnect in this MVP: a Partie that lost a player can't be finished,
 ## so everyone left goes back to the waiting room together.
@@ -132,6 +142,23 @@ func _handle_play_again(peer_id: int) -> void:
 		return
 	_broadcast_state(room, "game_started", result["events"])
 
+## Every vote is broadcast so each "Beenden" button can show its "(n/N)"
+## counter; once everyone agreed the Partie is dropped and the room is
+## back in its waiting room, everyone still in it.
+func _handle_end_game(peer_id: int) -> void:
+	var room: HolidayMemoryRoom = _room_of(peer_id)
+	if room == null:
+		return
+	var error := room.vote_end_game(peer_id)
+	if error != "":
+		send_error(peer_id, error)
+		return
+	broadcast(room.player_order, {"type": "end_update", "count": room.end_vote_count(), "total": room.player_order.size()})
+	if not room.all_voted_end():
+		return
+	room.abort_game()
+	broadcast_lobby(room)
+
 func _handle_return_to_lobby(peer_id: int) -> void:
 	var room: HolidayMemoryRoom = _room_of(peer_id)
 	if room == null:
@@ -162,6 +189,7 @@ func _handle_list_content_sets(peer_id: int) -> void:
 		var set_data := set.to_dict()
 		set_data.erase("images")
 		set_data["playable"] = set.is_playable()
+		set_data["playable_groups"] = _groups_meta(set)
 		sets.append(set_data)
 	send(peer_id, {"type": "content_sets", "sets": sets})
 
