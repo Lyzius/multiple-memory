@@ -1,5 +1,5 @@
 ## Real smoke test for the set editor, through the actual main.tscn and a
-## real MemoryGameServer on a local port: a set saved "Lokal" lands on this
+## real HolidayMemoryServer on a local port: a set saved "Lokal" lands on this
 ## device only, a set saved to the "Server" needs the server's password
 ## and then shows up in the server's public catalog, saving leads straight
 ## back to the start screen, and both kinds can be deleted again. Cleans
@@ -16,8 +16,8 @@ const SETTINGS_PATH := "user://test_settings.cfg"
 const PICTURE_PATH := "user://test_picture.png"
 const WAIT_TIMEOUT_MS := 8000
 
-var server: MemoryGameServer
-var main: Control
+var server: HolidayMemoryServer
+var main: GameApp
 var editor: SetEditorView
 
 func _initialize() -> void:
@@ -52,7 +52,7 @@ func _clean_up() -> void:
 	DirAccess.remove_absolute(PICTURE_PATH)
 
 func _server_has_set(set_id: String = TEST_SET_ID) -> bool:
-	for set in server.memory_rooms.get_content_sets():
+	for set in server.catalog.get_sets():
 		if set.id == set_id:
 			return true
 	return false
@@ -70,11 +70,11 @@ func _pick(item_text: String) -> void:
 
 ## From the start screen into the editor, the way a click does it.
 func _open_editor() -> bool:
-	main._lobby.edit_sets_button.pressed.emit()
-	return editor.visible and not main._lobby.visible
+	main.edit_sets_button.pressed.emit()
+	return editor.visible and not main.lobby.visible
 
 func _back_on_start_screen() -> bool:
-	return main._lobby.visible and not editor.visible
+	return main.lobby.visible and not editor.visible
 
 ## Text into a field the way typing does it - with the change signal a
 ## plain assignment would not send.
@@ -99,7 +99,7 @@ func _run() -> bool:
 	_clean_up()
 	ContentLibrary.seed_examples(SERVER_DIR)
 	var no_sets: Array[ContentSet] = []
-	server = MemoryGameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
+	server = HolidayMemoryServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	if server.start(PORT) != OK:
 		return _fail("the test server could not listen on port %d" % PORT)
 	var example: ContentSet = ContentLoader.load_all(ContentLibrary.EXAMPLES_DIR)[0]
@@ -109,11 +109,11 @@ func _run() -> bool:
 	main = load("res://client/scenes/main.tscn").instantiate()
 	get_root().add_child(main)
 	await process_frame
-	main._lobby.server_url = "ws://127.0.0.1:%d" % PORT
-	editor = main._set_editor
+	main.lobby.server_url = "ws://127.0.0.1:%d" % PORT
+	editor = main.set_editor
 	editor.settings_path = SETTINGS_PATH
 
-	var edit_button: Button = main._lobby.edit_sets_button
+	var edit_button: Button = main.edit_sets_button
 	if edit_button == null or not edit_button.is_visible_in_tree():
 		return _fail("the Windows app must offer 'Sets bearbeiten' on the start screen")
 	if not _open_editor():
@@ -192,14 +192,14 @@ func _run() -> bool:
 		return _fail("a set saved 'Lokal' must not reach the server")
 
 	# --- Local play offers the server's sets plus this device's private ones ---
-	main._lobby.screen._alternative_buttons[MemoryLobbyView.MODE_LOCAL].pressed.emit()
-	var content_set_option: OptionButton = main.get_node("SetupPanel/ContentSetOption")
+	main.lobby.screen._alternative_buttons[GameApp.LOCAL_MODE_ID].pressed.emit()
+	var content_set_option: OptionButton = main._local_set_option
 	var option_index := func(item_text: String) -> int:
 		for i in range(content_set_option.item_count):
 			if content_set_option.get_item_text(i) == item_text:
 				return i
 		return -1
-	if not await _wait_until(func(): return main.get_node("SetupPanel").visible):
+	if not await _wait_until(func(): return main.local_setup.visible):
 		return _fail("'Lokal' must lead to the local setup once the sets are loaded")
 	if option_index.call(TEST_SET_NAME) == -1:
 		return _fail("a privately saved set must be selectable in the local setup, under its plain name")
@@ -207,17 +207,18 @@ func _run() -> bool:
 		return _fail("the local setup must offer the server's sets as soon as it appears")
 	# A server set is fetched in full when the game starts.
 	content_set_option.select(option_index.call(example.name))
-	main.get_node("SetupPanel/StartButton").pressed.emit()
-	if not await _wait_until(func(): return main._game_screen.visible):
-		return _fail("starting a local game with a server set must work (status: '%s')" % main.get_node("SetupPanel/ErrorLabel").text)
-	if main._controller.state.cards.size() != example.groups.size() * example.roles.size():
+	main.local_setup.start_button.pressed.emit()
+	if not await _wait_until(func(): return main.view != null and main.view.visible):
+		return _fail("starting a local game with a server set must work (status: '%s')" % main.local_setup.error_label.text)
+	var local_state: MemoryGameState = (main.session as LocalSession)._room.game_state
+	if local_state.cards.size() != example.groups.size() * example.roles.size():
 		return _fail("the local game must be dealt from the server's set")
-	main._board_view.card_at(0).pressed.emit()
+	main.view._board_view.card_at(0).pressed.emit()
 	await create_timer(0.3).timeout
-	var first_card_state: MemoryCard = main._controller.state.cards[0]
-	if first_card_state.content_type == ContentRole.TYPE_IMAGE and main._board_view.card_at(0).picture() == null:
+	var first_card_state: MemoryCard = local_state.cards[0]
+	if first_card_state.content_type == ContentRole.TYPE_IMAGE and main.view._board_view.card_at(0).picture() == null:
 		return _fail("a server set played locally must show its pictures")
-	main._show_lobby()
+	main.show_lobby()
 
 	# --- Reopening it: rows show their pictures ---
 	var local_item := SetEditorView.LOCAL_NAME_FORMAT % TEST_SET_NAME
@@ -428,9 +429,9 @@ func _run() -> bool:
 	editor.closed.emit()
 	if not FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):
 		return _fail("the server must persist an uploaded set so it survives a restart")
-	var restarted := MemoryGameServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
+	var restarted := HolidayMemoryServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	var survived := false
-	for set in restarted.memory_rooms.get_content_sets():
+	for set in restarted.catalog.get_sets():
 		if set.id == TEST_SET_ID:
 			survived = true
 	if not survived:

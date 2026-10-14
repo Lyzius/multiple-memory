@@ -164,160 +164,118 @@ Es gibt daher keinen über mehrere Züge hinweg persistenten Teil-Treffer-
 Zustand. Punktewertung: 1 Punkt pro vollständig gefundener Gruppe. Bei
 Punktegleichstand am Spielende gibt es mehrere Sieger (`winner_ids`).
 
+## Rahmen, Spiel, App
+
+Die App ist der Rahmen aus `addons/shared` (`general`) mit dem Spiel aus
+`addons/holiday_memory` darin. Was in jedem Spiel gleich läuft, steht nur
+dort; was dieses Spiel ausmacht, im Spielpaket; hier in der App nur, was
+die App entscheidet:
+
+| Wo | Was |
+|---|---|
+| `addons/shared` (Rahmen) | `GameApp` (Startscreen, Warteraum, lokales Setup, Spielbildschirm, Wiederverbinden), `GameServer`/`GameRoom` (Lobby, Start, Abstimmungen "Noch ein Spiel"/"Beenden", einzeln zurück zur Lobby, Abwesende, Reconnect), `GameView` (Spielerleiste, Ergebnis-Dialog, Beenden) |
+| `addons/holiday_memory` (Spiel) | Regeln, `HolidayMemoryRoom`, `MemoryGameView` mit `BoardView`, `HolidayMemoryGame` (Name, Spielerzahl, Rangliste, "n Gruppen") |
+| App | `client/main.gd` (Server, Lokalmodus und Beenden an, Set-Auswahl im Warteraum und im lokalen Setup, Set-Editor), `server/` (Set-Katalog), Content-Ablage, Set-Editor |
+
 ## Server (`server/`, `addons/holiday_memory/server/`)
 
 ```
-Client ──{"type":"action", "position": N}──▶ MemoryGameServer
-                                                 │
-                                       RoomManager.find_room_for_peer()
-                                                 │
-                                        Room.try_flip_card(peer_id, N)
-                                                 │
-                                 MemoryRules.validate() / MemoryRules.apply()  (derselbe Code wie lokal)
-                                                 │
-                                 HolidayMemoryStateFilter.filter_hidden_cards()
-                                                 │
-Client ◀──{"type":"state_update", "state":..., "events":...}── MemoryGameServer (an alle im Room)
+Client ──{"type":"action", "action": {"position": N}}──▶ HolidayMemoryServer (GameServer)
+                                                            │
+                                                   GameRoom.apply_action()
+                                                            │
+                                       HolidayMemoryRoom: MemoryRules.validate()/apply()
+                                                            │
+                                       HolidayMemoryStateFilter.filter_hidden_cards()
+                                                            │
+Client ◀──{"type":"game_updated", "state", "events", "info"}── an alle in der Partie
 ```
 
-* `addons/holiday_memory/state_filter.gd` (`HolidayMemoryStateFilter`,
-  liegt im Spielpaket wie Color Partys `ColorPartyStateFilter`) - die einzige
-  Stelle, die `MemoryGameState.to_dict()`/`MemoryCard.to_dict()`s volle Wahrheit vor
-  dem Versand kürzt: jedes Kärtchen mit `state == STATE_HIDDEN` verliert
-  `content_type`/`content_ref`/`group_id` (Entwicklungsauftrag §26). Da
-  kein Kärtchen einem Spieler privat gehört, ist diese gefilterte Sicht
-  für alle Spieler identisch - ein einziger gefilterter Broadcast pro
-  Update, kein Filtern pro Empfänger (anders als z. B. verdeckte
-  Handkarten in Color Party).
+* `addons/holiday_memory/state_filter.gd` (`HolidayMemoryStateFilter`) -
+  die einzige Stelle, die `MemoryGameState.to_dict()` vor dem Versand
+  kürzt: jedes verdeckte Kärtchen verliert `content_type`/`content_ref`/
+  `group_id` (Entwicklungsauftrag §26). Kein Kärtchen gehört einem Spieler
+  privat, die Sicht ist für alle gleich.
 * `addons/holiday_memory/server/holiday_memory_room.gd`
-  (`HolidayMemoryRoom`, erweitert das allgemeine `Room` aus
-  `addons/shared/server/room.gd`) - eine Partie Lebenszyklus: Lobby →
-  Playing → Finished → (`play_again` | `return_to_lobby`) → Lobby ...
-  `peer_id` ist `player_id` (kleine, vertraute Spielerzahl pro Room,
-  gleiche Vereinfachung wie bei Color Party). Keine
-  rundenübergreifende `GameMatch`-Schicht - jede Partie ist unabhängig,
-  Scores starten immer bei 0.
-* `addons/holiday_memory/server/holiday_memory_room_manager.gd`
-  (`HolidayMemoryRoomManager`, erweitert das allgemeine `RoomManager`) -
-  verwaltet `room_id -> Room`; die kurzen, vorlesbaren Join-Codes
-  (Alphabet ohne 0/O/1/I) kommen aus der Basisklasse.
-* `server/game_server.gd` (`MemoryGameServer`) - erweitert `LobbyServer` aus
-  `addons/shared`. Sockets (`TCPServer` + `WebSocketPeer.accept_stream()`
-  pro Verbindung, kein High-Level-RPC), Raum erstellen/beitreten und das
-  Verteilen der Spielerliste kommen von dort; hier steht nur, was Holiday
-  Memory dazu beiträgt: die Spielnachrichten (`configure_game`,
-  `start_game`, `action`, `play_again`, `return_to_lobby`), was die Lobby
-  zusätzlich erfährt (wählbare Sets, aktuelle Auswahl) und der Set-Katalog
-  (`list_content_sets`, `get_content_set`, `save_content_set`,
-  `delete_content_set`, siehe "Content-Sets: zwei Orte"). `play_again` ist
-  eine Stimme, kein Befehl: jede Stimme geht als `advance_update` (n/N) an
-  alle, erst wenn alle im Room gestimmt haben, startet die nächste Partie.
-  `return_to_lobby` bleibt dem Host vorbehalten.
+  (`HolidayMemoryRoom`, erweitert `GameRoom` aus dem Rahmen) - nur das
+  Spieleigene: welches Set (aus dem `ContentCatalog` oder ein eigenes des
+  Hosts nur für diesen Raum) mit welchen Gruppen, eine Partie starten,
+  Kärtchen aufdecken, Zug überspringen. Der Ablauf drumherum - Warteraum,
+  Partie, Ergebnis, "Noch ein Spiel" als Abstimmung, "Beenden" als
+  Abstimmung, einzeln zurück zur Lobby, Abwesende - ist `GameRoom`s. Jede
+  Partie ist unabhängig, Scores starten immer bei 0.
+* `server/memory_server.gd` (`HolidayMemoryServer`, erweitert `GameServer`)
+  \- der Set-Katalog (`list_content_sets`, `get_content_set`,
+  `save_content_set`, `delete_content_set`, siehe "Content-Sets: zwei
+  Orte"); alles übrige ist `GameServer`. Bricht die Verbindung eines
+  Spielers mitten in der Partie ab, behält er seinen Platz und kann
+  zurückkehren; ist er am Zug, wird sein Zug nach Ablauf der Wartezeit
+  übersprungen (`GameServer.Afk.SKIP_TURN`, `MemoryRules.skip_turn()`).
 * `server/main.gd` - Einstiegspunkt; die Kommandozeile (`--port=`/
   `--bind=`, Default Port 9081) wertet `ServerCli` aus `addons/shared` aus.
   Pollt den Server jeden Frame über `SceneTree._process()`.
 
-**Bewusst nicht im MVP:** Reconnect nach Verbindungsabbruch (Color Party
-dokumentiert das selbst als "funktioniert grundlegend, aber
-überarbeitungsbedürftig" - für dieses MVP erst recht kein Ziel). Verlässt
-ein Spieler eine laufende Partie, bricht der Server sie deshalb ab
-(`HolidayMemoryRoom.abort_game()`) und schickt alle Verbliebenen per
-`lobby_update` zurück in den Warteraum - der MemoryGameState würde sonst für
-immer auf den fehlenden Spieler warten.
-
-## Tests (`tests/`)
+## Tests
 
 Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
-`addons/shared/tests/test_framework.gd`) reicht für die Regelmenge. Ausführung komplett headless über
-`tests/test_runner.gd` als `SceneTree`-Skript, siehe README.
+`addons/shared`). `bash tools/run-tests.sh` führt alle Tests aus: die des
+Rahmens (`addons/shared/tests/`), des Spiels (`addons/holiday_memory/
+tests/`: Regeln, Content-Laden, `HolidayMemoryRoom`) und die der App:
 
-* `tests/rules/test_game_setup.gd` - Validierung und Determinismus von
-  `MemoryRules.start_game()` (Spieleranzahl, Gruppenauswahl-Modi,
-  Seed-Reproduzierbarkeit)
-* `tests/rules/test_turn_flow.gd` - Flip-Validierung, Treffer/Fehlversuch,
-  insbesondere der Teiltreffer-bei-Gruppengröße-3-Fall
-* `tests/rules/test_scoring.gd` - Punktezählung, Spielende, Gleichstand
-* `tests/rules/test_serialization.gd` - `to_dict()`/`from_dict()`-Rundtrip
-* `tests/rules/test_content_loader.gd` - JSON-Schema-Validierung, defekte
-  Dateien werden einzeln übersprungen
-* `tests/test_helpers.gd` - feste, kleine Test-Content-Sets (unabhängig von
-  den echten, projektseitig gebündelten Sets unter `assets/content/`)
-* `tests/integration/main_local_smoke_test.gd` - echter Smoke-Test, der
-  `client/scenes/main.tscn` tatsächlich instanziiert, ein komplettes
-  Spiel über die echte UI durchspielt (Setup → Klicks → Score/HUD →
-  Game-Over → "nochmal spielen") und dabei kein Mocking verwendet -
-  eigener `SceneTree`-Einstiegspunkt wie bei Color Party. Wichtige Lektion
-  dabei: `_ready()` feuert in diesem bare-`SceneTree`-`--script`-Kontext
-  erst nach einem abgewarteten `process_frame`, nicht synchron bei
-  `add_child()`.
-* `tests/integration/set_editor_smoke_test.gd` - testet den versteckten
-  Set-Editor real: Unlock-Kombination, Gruppe anlegen, Speichern, Datei
-  existiert und ist wieder ladbar, Aufräumen danach.
-* `tests/integration/main_online_smoke_test.gd` - End-to-End: ein echter
-  `MemoryGameServer` auf einem lokalen Port und zwei Instanzen von `main.tscn`,
-  die über echte WebSockets nur über die UI gesteuert werden (Lobby
-  erstellen/beitreten, Start, komplette Partie, Abstimmung "Noch ein
-  Spiel", ein Spieler verlässt das Spiel). Läuft auf dem echten Frame-Loop
-  der Engine statt in einer synchronen Schleife, weil Lobby-Übergänge und
-  Controller-Polling davon abhängen.
-* `tests/server/test_room.gd` - `Room`s Lebenszyklus ohne Sockets
-  (add_player/configure/start/try_flip_card/Abstimmung + play_again/
-  abort_game/return_to_lobby)
-* `tests/server/test_room_manager.gd` - Join-Code-Format, Room voll,
-  Host-Nachfolge beim Verlassen, ohne Sockets
+* `tests/integration/main_local_smoke_test.gd` - instanziiert
+  `client/scenes/main.tscn` und spielt lokal ein komplettes Spiel über die
+  echte UI durch (Setup → Klicks → Spielerleiste → Ergebnis → "Noch ein
+  Spiel" → "Beenden"), ohne Mocking. `_ready()` feuert in diesem bare-
+  `SceneTree`-`--script`-Kontext erst nach einem abgewarteten
+  `process_frame`, nicht synchron bei `add_child()`.
+* `tests/integration/main_online_smoke_test.gd` - ein echter
+  `HolidayMemoryServer` auf einem lokalen Port und zwei Instanzen von
+  `main.tscn`, nur über die UI gesteuert (Lobby erstellen/beitreten,
+  Start, komplette Partie, Abstimmung "Noch ein Spiel", "Beenden", ein
+  Spieler verliert die Verbindung und wird übersprungen). Läuft auf dem
+  echten Frame-Loop der Engine.
+* `tests/integration/set_editor_smoke_test.gd` - der Set-Editor real:
+  Speichern lokal und auf dem Server, Löschen, lokales Spielen mit
+  Server-Sets.
+* `tests/integration/group_count_smoke_test.gd` - Teile eines Sets
+  spielen, große Bretter, Kärtchentexte.
 
-## Client (`client/`, `networking/client/`)
+## Client (`client/`)
 
 ```
-MemoryLobbyView ──▶ LobbyScreen (addons/shared)       Startscreen + Warteraum
-      │
-      ├─ MemoryNetworkController ◀──WebSocket──▶ MemoryGameServer
-      │
-main.gd ──▶ GameScreen (addons/shared)                 Spielerleiste, Spielende-Dialog, Layout
-      │        └─ board_slot ◀── BoardView (addons/holiday_memory/ui)
-      │
-      ├─ LocalGameController ──▶ MemoryRules                 Hotseat ohne Netzwerk
-      └─ SetEditorView                                 Sets anlegen (nur Windows-App)
+main.gd (GameApp) ──▶ GameLobby (Rahmen)              Startscreen + Warteraum
+      │                    └─ Memory-Set-Auswahl (main.gd)
+      ├─ LocalSetupScreen (Rahmen)                    Hotseat-Setup
+      │        └─ Memory-Set-Auswahl (main.gd)
+      ├─ MemoryGameView (Spiel) ──▶ GameView (Rahmen)  Spielerleiste, Ergebnis, Beenden
+      │        ├─ board_slot ◀── BoardView
+      │        └─ GameSession: OnlineSession | LocalSession (Rahmen)
+      └─ SetEditorView                                Sets anlegen (nur Windows-App)
 ```
 
-**Startscreen/Warteraum.** Aussehen (`LobbyScreen`) und Ablauf
-(`OnlineLobby`: verbinden mit Zeitlimit, Warteraum, Spielerliste,
-Host-Wechsel, Fehlermeldungen des Servers) kommen komplett aus
-`addons/shared`. `client/ui/online_lobby_view.gd` erweitert `OnlineLobby`
-nur um das, was diesem Spiel gehört: Titel und Server-Adresse, die
-Memory-Set-Auswahl des Hosts im Warteraum (Gäste sehen sie nur) und die
-beiden weiteren Buttons des Startscreens - "Lokal" neben "Lobby erstellen"
-und "Sets bearbeiten" darunter, beides Leerstellen von `LobbyScreen`. Das
-Hotseat-Setup hinter "Lokal" verwendet dieselben Maße, Abstände und
-Bausteine wie der Warteraum.
+**Startscreen/Warteraum.** Aussehen und Ablauf sind komplett der Rahmen.
+`client/main.gd` liefert nur die Memory-Set-Auswahl des Hosts im
+Warteraum (Gäste sehen sie nur) und "Sets bearbeiten" unter dem
+Startscreen; "Lokal" neben "Lobby erstellen" schaltet der Rahmen ein
+(`local_mode`). Das lokale Setup (`LocalSetupScreen`) verwendet dieselben
+Maße, Abstände und Bausteine wie der Warteraum; die Set-Auswahl darin
+kommt wieder aus `main.gd`.
 
-**Spielbildschirm.** Der Rahmen ist `GameScreen`: oben die `PlayerBar` im
-Color-Party-Format, darunter mittig die Leerstelle für das Spielfeld,
-darüber bei Spielende der `EndGameDialog`. In die Leerstelle kommt
-`BoardView` aus dem Spielpaket - Kärtchenraster und Flip-Animation (rein
-kosmetisch, Entwicklungsauftrag §15, blockiert nie eine folgende Aktion).
-Es gibt bewusst keine Textmeldungen ("X ist am Zug", "Kein Treffer") und
-keine weiteren Buttons: wer dran ist, zeigt die Namensfarbe in der Leiste,
-alles andere das Brett selbst. `client/main.gd` ist die einzige Stelle, die
-Events auf Brett-, Leisten- und Dialog-Updates abbildet, und füllt die
-Leerstellen der Bausteine: Punktetext "n Gruppen", Sortierung der Rangliste,
-wer hervorgehoben ist.
+**Spielbildschirm.** `MemoryGameView` aus dem Spielpaket: in der
+Leerstelle von `GameView` das Kärtchenraster `BoardView` mit Flip-Animation
+(rein kosmetisch, Entwicklungsauftrag §15). Es gibt bewusst keine
+Textmeldungen ("X ist am Zug", "Kein Treffer"): wer dran ist, zeigt die
+Namensfarbe in der Leiste, alles andere das Brett selbst.
 
-**Lokal und online, ein Code.**
-`networking/client/network_game_controller.gd` (erweitert `LobbyClient` aus
-`addons/shared`, der Verbinden und Lobby mitbringt) ist das Online-Gegenstück zu
-`client/local/local_game_controller.gd`: gleiche Form zum Spielbildschirm
-hin (`state`, `event_emitted`, `flip_card()`), nur dass der eine `MemoryRules`
-direkt aufruft und beim anderen Züge an den Server gehen und dessen Antwort
-(gefilterter State + Events) zurückkommt. Online zusätzlich: geklickt wird
-nur, wenn man selbst am Zug ist, "Noch ein Spiel" ist eine Stimme (Zähler
-n/N im Dialog), und während einer Partie bleibt die Lobby samt Verbindung
-nur versteckt, damit danach alle wieder im selben Warteraum stehen.
+**Lokal und online, ein Code.** Der Spielbildschirm spielt immer über eine
+`GameSession` des Rahmens: `OnlineSession` schickt Züge an den Server,
+`LocalSession` betreibt denselben `HolidayMemoryRoom` direkt auf dem
+Gerät - mit denselben Aufrufen wie der Server, sodass beides nicht
+auseinanderlaufen kann.
 
-Farbe ist rein eine Client-Angelegenheit (nicht Teil von `MemoryPlayerState`/
-`MemoryGameState`) - sie hat keine Spielregel-Bedeutung, nur Anzeigewert, und
-wird wie in `Room.player_colors` als Index in `GameColors.PLAYER_COLORS`
-geführt.
+Farbe ist rein eine Client-Angelegenheit (nicht Teil von
+`MemoryPlayerState`/`MemoryGameState`) - nur Anzeigewert, geführt wie in
+`Room.player_colors` als Index in `GameColors.PLAYER_COLORS`.
 
 ## Content-Sets: zwei Orte (`client/content_library.gd`)
 
@@ -346,12 +304,12 @@ keine zweite Content-Pipeline.
 
 * **Lokal:** eine Datei in `user://content/`. Taucht im lokalen Setup auf
   und beim Host im Warteraum, jeweils mit "(privat)". Wählt der Host ein
-  privates Set, schickt `configure_game` das Set selbst mit; der Server
+  privates Set, schickt `configure` das Set selbst mit; der Server
   prüft es (`ContentLoader.validate()`) und verwendet es nur für diesen
   Room (`HolidayMemoryRoom._custom_set`) - es landet nie im Katalog.
 * **Server:** der Editor öffnet eine eigene kurze Verbindung und schickt
   `save_content_set`/`delete_content_set` mit dem Server-Passwort.
-  `MemoryGameServer` prüft Passwort und Set, schreibt es nach
+  `HolidayMemoryServer` prüft Passwort und Set, schreibt es nach
   `user://server_content/` (überlebt Neustarts und Deploys) und nimmt es
   in den Katalog auf, den sich alle Rooms teilen - offene Lobbys sehen es
   sofort. `list_content_sets` liefert den Katalog (ohne Passwort; Set-Inhalte

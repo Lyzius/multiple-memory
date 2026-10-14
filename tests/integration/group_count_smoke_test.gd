@@ -42,7 +42,7 @@ func _run() -> bool:
 	var box := GroupSelectionBox.new()
 	root.add_child(box)
 	await process_frame
-	box.set_groups(MemoryLobbyView.groups_of(set), set.roles.size())
+	box.set_groups(HolidayMemoryRoom.groups_meta(set), set.roles.size())
 	var expected := ["6 (18 Karten)", "12 (36 Karten)", "20 (60 Karten)", "Alle 28 (84 Karten)"]
 	if _item_texts(box.picker) != expected:
 		return _fail("28 groups of 3 must offer %s, got %s" % [expected, _item_texts(box.picker)])
@@ -75,22 +75,21 @@ func _run() -> bool:
 	# What a waiting room shows is what the room is configured with.
 	var mirror := GroupSelectionBox.new()
 	root.add_child(mirror)
-	mirror.set_groups(MemoryLobbyView.groups_of(set), set.roles.size())
+	mirror.set_groups(HolidayMemoryRoom.groups_meta(set), set.roles.size())
 	mirror.apply_selection(selection)
 	if mirror.group_selection() != selection:
 		return _fail("a selection must be shown again exactly as it was made")
 
 	# --- A game is dealt from exactly the groups chosen ---
-	var controller := LocalGameController.new()
-	var error: String = controller.start_game(set, ["a", "b", "c"], selection, [1, 2], {1: "A", 2: "B"}, 7)
-	if error != "" or controller.state.cards.size() != 36:
-		return _fail("12 groups of 3 must deal 36 cards (error '%s')" % error)
-	for card in controller.state.cards:
+	var result: Dictionary = MemoryRules.start_game(set, ["a", "b", "c"], selection, [1, 2], {1: "A", 2: "B"}, 7)
+	if result.has("error") or result["state"].cards.size() != 36:
+		return _fail("12 groups of 3 must deal 36 cards (error '%s')" % result.get("error", ""))
+	for card in result["state"].cards:
 		if selection[MemoryRules.EXCLUDED_KEY].has(card.group_id):
 			return _fail("a group that was left out must not be dealt (%s)" % card.group_id)
-	error = controller.start_game(set, ["a", "b", "c"], {"mode": MemoryRules.MODE_ALL, MemoryRules.EXCLUDED_KEY: selection[MemoryRules.EXCLUDED_KEY]}, [1, 2], {1: "A", 2: "B"}, 7)
-	if error != "" or controller.state.cards.size() != 54:
-		return _fail("'Alle' with 10 groups left out must deal the other 18 (error '%s')" % error)
+	result = MemoryRules.start_game(set, ["a", "b", "c"], {"mode": MemoryRules.MODE_ALL, MemoryRules.EXCLUDED_KEY: selection[MemoryRules.EXCLUDED_KEY]}, [1, 2], {1: "A", 2: "B"}, 7)
+	if result.has("error") or result["state"].cards.size() != 54:
+		return _fail("'Alle' with 10 groups left out must deal the other 18 (error '%s')" % result.get("error", ""))
 
 	# A different set starts without anything left out.
 	box.set_groups([{"id": "x", "name": "X"}, {"id": "y", "name": "Y"}], 2)

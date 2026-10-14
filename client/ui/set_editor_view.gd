@@ -116,7 +116,8 @@ static func is_available() -> bool:
 ## Same building blocks and spacing as LobbyScreen, but the title sits at
 ## the very top and the group list takes all the height that is left -
 ## this page is for working on long lists, not for a few centered controls.
-func build_ui() -> void:
+## title_text: the app's title, as on the start screen.
+func build_ui(title_text: String) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var box := VBoxContainer.new()
@@ -130,7 +131,7 @@ func build_ui() -> void:
 	add_child(box)
 
 	var title := BlinkingTitle.new()
-	title.setup(MemoryLobbyView.TITLE_TEXT, GameColors.PLAYER_COLORS)
+	title.setup(title_text, GameColors.PLAYER_COLORS)
 	box.add_child(title)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 

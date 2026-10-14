@@ -8,7 +8,7 @@ const DEFAULT_PORT := 9081
 ## neither in the process list nor in the repo. Unset = uploads disabled.
 const ADMIN_TOKEN_ENV := "HOLIDAY_MEMORY_ADMIN_TOKEN"
 
-var _server: MemoryGameServer
+var _server: HolidayMemoryServer
 
 func _initialize() -> void:
 	var options := ServerCli.parse(DEFAULT_PORT)
@@ -18,8 +18,8 @@ func _initialize() -> void:
 	# every other set here.
 	ContentLibrary.seed_examples(ContentLibrary.SERVER_DIR)
 	var no_extra_sets: Array[ContentSet] = []
-	_server = MemoryGameServer.new(no_extra_sets, admin_token, ContentLibrary.SERVER_DIR)
-	var set_count: int = _server.memory_rooms.get_content_sets().size()
+	_server = HolidayMemoryServer.new(no_extra_sets, admin_token, ContentLibrary.SERVER_DIR)
+	var set_count: int = _server.catalog.get_sets().size()
 	if set_count == 0:
 		push_error("No memory sets found - the server cannot start any game without at least one.")
 	var err := _server.start(options["port"], options["bind_address"])

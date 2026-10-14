@@ -19,32 +19,34 @@ lokal und als serverautoritatives Online-Multiplayer-Spiel.
 * [x] Phase 7 – Browser-Unterstützung (Web-Build, Anpassung an Hochkant-Bildschirme)
 * [ ] Phase 8 – Polishing
 
-Aktuell existiert der **Game Core** mit vollständiger Testsuite, ein
-**Server** (`server/`) mit Room/RoomManager und rohem JSON-über-WebSocket-
-Protokoll, und ein **Client** (`client/`), der online gegen diesen Server
-spielt oder lokal als Hotseat-Spiel auf einem Gerät - Startscreen,
-Warteraum und Spielbildschirm im gemeinsamen Design aus `addons/shared`.
-Die Windows-App kann zusätzlich Content-Sets anlegen, privat oder für alle
-auf dem Server - mit echten Bildern, die im Set mitreisen. Der Web-Build
-läuft unter `https://holiday-memory.duckdns.org/`. Was noch fehlt: der
-Reconnect nach Verbindungsabbruch.
+Die App ist der gemeinsame Rahmen aus `addons/shared` mit dem Spiel aus
+`addons/holiday_memory` darin: online gegen den Server oder lokal als
+Hotseat-Spiel auf einem Gerät - Startscreen, Warteraum und
+Spielbildschirm im gemeinsamen Design. Bricht die Verbindung mitten in
+einer Partie ab, bleibt der Platz frei und man kann zurückkehren; wer
+abwesend am Zug ist, wird nach einer Weile übersprungen. Die Windows-App
+kann zusätzlich Content-Sets anlegen, privat oder für alle auf dem Server -
+mit echten Bildern, die im Set mitreisen. Der Web-Build läuft unter
+`https://holiday-memory.duckdns.org/`.
 
 ## Abhängigkeiten (Git-Submodule)
 
-Dieses Repo ist nur die Schnittstelle zwischen dem allgemeinen Design und
-dem Spiel selbst (Szenen, Client-Glue, Socket-Server, Tests) - aufgebaut
-analog zu `apps/color-party`. Alles andere kommt aus zwei Submodulen:
+Diese App ist der Rahmen mit eingesetztem Spiel - in der App selbst
+liegt nur, was die App entscheidet (`client/main.gd`: Server, Lokalmodus,
+"Beenden", die Set-Auswahl in Warteraum und lokalem Setup, der
+Set-Editor; `server/`: der Set-Katalog; die Content-Ablage). Alles andere
+kommt aus zwei Submodulen:
 
-* `addons/shared` → `../../general` - alles Spielunabhängige, für jede App
-  gleich: Networking-Grundbausteine, `SeededRng`, `GameAction`-Basisklasse,
-  `Room`/`RoomManager`-Basisklassen, Test-Framework, `GameColors` und die
-  UI-Bausteine (`BlinkingTitle`, `PlayerColorPicker`, `PlayerBar`,
-  `EndGameDialog`, ...)
-* `addons/holiday_memory` → `../../games/holiday-memory` - alles
-  Spielspezifische (`MemoryGameState`/`MemoryRules`/`MemoryCard`/Content-Modell/Actions/
-  Events, `HolidayMemoryStateFilter`, `HolidayMemoryRoom`/
-  `HolidayMemoryRoomManager`) - **die einzige Kopie**, nicht nur eine
-  Referenz
+* `addons/shared` → `../../general` - der Rahmen, für jede App gleich:
+  `GameApp`, `GameServer`/`GameRoom`, `GameView`, Sitzungen (online und
+  lokal), Networking, Test-Framework, `GameColors` und die UI-Bausteine
+* `addons/holiday_memory` → `../../games/holiday-memory` - das Spiel:
+  Regeln, Content-Modell, `HolidayMemoryRoom`, der Spielbildschirm
+  (`MemoryGameView`, `BoardView`) und `HolidayMemoryGame`, die
+  Beschreibung des Spiels für den Rahmen - **die einzige Kopie**, nicht
+  nur eine Referenz
+
+Siehe [ARCHITECTURE.md](ARCHITECTURE.md) für die Aufteilung im Einzelnen.
 
 Nach einem frischen Clone:
 
@@ -66,19 +68,18 @@ Headless-Läufen erst nach einem Reimport erkennt.)
 bash tools/run-tests.sh
 ```
 
-Führt die Unit-Tests und jeden Test unter `tests/integration/` aus (der
-eigentliche Runner liegt in `addons/shared/tools/`). Setzt `GODOT` als Umgebungsvariable, falls die Engine nicht unter einem der
+Führt die Tests des Rahmens, des Spiels und der App aus (der eigentliche
+Runner liegt in `addons/shared/tools/`). Setzt `GODOT` als Umgebungsvariable, falls die Engine nicht unter einem der
 Standardpfade gefunden wird:
 
 ```bash
 GODOT=/pfad/zu/Godot bash tools/run-tests.sh
 ```
 
-Die Tests laufen vollständig headless (`godot --headless --script
-res://tests/test_runner.gd`), ohne Rendering oder laufende UI - inklusive
-der Server-Tests (Room/RoomManager, ohne echte Sockets) und eines
-End-to-End-Tests, der zwei Clients über echte WebSockets gegen einen
-Server im selben Prozess spielen lässt.
+Die Tests laufen vollständig headless, ohne Rendering - inklusive der
+Server-Tests (Räume, ohne echte Sockets) und End-to-End-Tests, die zwei
+Clients über echte WebSockets gegen einen Server im selben Prozess spielen
+lassen.
 
 ## Eigene Content-Sets anlegen
 

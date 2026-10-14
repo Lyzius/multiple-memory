@@ -1,12 +1,12 @@
-## Real smoke test for the local client wiring - instantiates the actual
-## main.tscn (no mocking) in a headless SceneTree, goes from the start
+## Real smoke test for the local mode - instantiates the actual main.tscn
+## (the app's GameApp, no mocking) in a headless SceneTree, goes from the start
 ## screen to the hotseat setup, starts a game, simulates card clicks, and
 ## checks the board/player bar/end dialog actually reacted. Its own entry
 ## point because each integration test needs a fresh SceneTree:
 ##   godot --headless --path . --script res://tests/integration/main_local_smoke_test.gd
 extends SceneTree
 
-const MISS_REVEAL_WAIT := 1.5  # a bit more than main.gd's REVEAL_DELAY
+const MISS_REVEAL_WAIT := 1.5  # a bit more than MemoryGameView.REVEAL_DELAY
 const TEST_SET_ID := "test_local_smoke_tmp"
 const TEST_SET_NAME := "Test Local Smoke Tmp"
 
@@ -25,58 +25,58 @@ func _run() -> bool:
 	var ok := true
 
 	var scene: PackedScene = load("res://client/scenes/main.tscn")
-	var main: Control = scene.instantiate()
+	var main: GameApp = scene.instantiate()
 	get_root().add_child(main)
 	# _ready() only fires once the tree processes a frame, not synchronously
 	# on add_child(), in this bare-SceneTree --script entry point.
 	await process_frame
-	main._lobby.server_url = ""
+	main.lobby.server_url = ""
 
-	var setup_panel: Control = main.get_node("SetupPanel")
-	var game_screen: GameScreen = main._game_screen
-	var content_set_option: OptionButton = main.get_node("SetupPanel/ContentSetOption")
-	var start_button: Button = main.get_node("SetupPanel/StartButton")
+	var setup_screen: LocalSetupScreen = main.local_setup
+	var setup_panel: Control = setup_screen._panel
+	var content_set_option: OptionButton = main._local_set_option
+	var start_button: Button = setup_screen.start_button
 
-	if not main._lobby.visible or setup_panel.visible or game_screen.visible:
+	if not main.lobby.visible or setup_screen.visible or main.view != null:
 		print("FAIL: the app must start on the online start screen")
 		ok = false
-	if main._lobby.screen.color_index() != GameColors.PLAYER_COLOR_NAMES.find("Gelb"):
+	if main.lobby.screen.color_index() != GameColors.PLAYER_COLOR_NAMES.find("Gelb"):
 		print("FAIL: the start screen's color picker must start on Gelb")
 		ok = false
 
 	# "Lokal" next to "Lobby erstellen" leads to the hotseat setup.
-	var local_button: Button = main._lobby.screen._alternative_buttons[MemoryLobbyView.MODE_LOCAL]
+	var local_button: Button = main.lobby.screen._alternative_buttons[GameApp.LOCAL_MODE_ID]
 	if not local_button.visible:
 		print("FAIL: 'Lokal' must be offered next to 'Lobby erstellen'")
 		ok = false
-	main._lobby.screen._name_edit.text = "Nina"
-	main._lobby.screen._name_edit.text_changed.emit("Nina")
+	main.lobby.screen._name_edit.text = "Nina"
+	main.lobby.screen._name_edit.text_changed.emit("Nina")
 	local_button.pressed.emit()
 
 	# The start screen stays up for a moment, its title in the loading
 	# state, while the sets to choose from are fetched - then the setup
 	# appears, already filled.
-	if not main._lobby.visible or setup_panel.visible or not main._lobby.screen.is_loading():
+	if not main.lobby.visible or setup_screen.visible or not main.lobby.screen.is_loading():
 		print("FAIL: after 'Lokal' the start screen must stay up with its title in the loading state")
 		ok = false
 	var deadline := Time.get_ticks_msec() + 5000
-	while not setup_panel.visible and Time.get_ticks_msec() < deadline:
+	while not setup_screen.visible and Time.get_ticks_msec() < deadline:
 		await process_frame
-	if main._lobby.visible or not setup_panel.visible or game_screen.visible:
+	if main.lobby.visible or not setup_screen.visible or main.view != null:
 		print("FAIL: 'Lokal' must lead to the setup panel")
 		ok = false
-	if main.get_node("SetupPanel/ErrorLabel").text != "":
-		print("FAIL: the setup must not open with a message, got '%s'" % main.get_node("SetupPanel/ErrorLabel").text)
+	if setup_screen.error_label.text != "":
+		print("FAIL: the setup must not open with a message, got '%s'" % setup_screen.error_label.text)
 		ok = false
 	# The first local player is whoever sat at the start screen - name and
 	# color from there; the others follow in color order from that one.
-	var first_color: int = main._lobby.screen.color_index()
+	var first_color: int = main.lobby.screen.color_index()
 	var color_count: int = GameColors.PLAYER_COLORS.size()
-	if main._player_rows[0]["name"].text != "Nina" or main._player_rows[1]["name"].text != "":
+	if setup_screen._player_rows[0]["name"].text != "Nina" or setup_screen._player_rows[1]["name"].text != "":
 		print("FAIL: the name typed on the start screen must become the first local player's, and only theirs")
 		ok = false
-	for i in range(main._player_rows.size()):
-		if main._player_rows[i]["color"].selected_index() != (first_color + i) % color_count:
+	for i in range(setup_screen._player_rows.size()):
+		if setup_screen._player_rows[i]["color"].selected_index() != (first_color + i) % color_count:
 			print("FAIL: local player %d must get the color %d places after the start screen's" % [i + 1, i])
 			ok = false
 	# Labels on buttons sit a little lower, for every game (GameTheme).
@@ -88,7 +88,7 @@ func _run() -> bool:
 	# The setup is a box centered on the screen, as high as it gets with
 	# every seat taken: the title does not move with the player count.
 	var title_top: float = setup_panel.get_global_rect().position.y
-	main._player_count_control.select(MemoryRules.MAX_PLAYERS)
+	setup_screen._player_count_control.select(MemoryRules.MAX_PLAYERS)
 	await process_frame
 	await process_frame
 	var full_rect: Rect2 = setup_panel.get_global_rect()
@@ -99,7 +99,7 @@ func _run() -> bool:
 	if absf(full_rect.position.y - title_top) > 0.5 or title_top < 20.0:
 		print("FAIL: the local setup's title must stay put whatever the player count (%.0f vs %.0f)" % [title_top, full_rect.position.y])
 		ok = false
-	main._player_count_control.select(MemoryRules.MIN_PLAYERS)
+	setup_screen._player_count_control.select(MemoryRules.MIN_PLAYERS)
 	await process_frame
 	var test_item := -1
 	for i in range(content_set_option.item_count):
@@ -111,11 +111,16 @@ func _run() -> bool:
 	content_set_option.select(test_item)
 
 	start_button.pressed.emit()
+	await process_frame
 
-	var board_view: BoardView = main._board_view
+	var game_screen: MemoryGameView = main.view
+	if game_screen == null:
+		print("FAIL: starting a game must build the game screen (setup says '%s')" % setup_screen.error_label.text)
+		return false
+	var board_view: BoardView = game_screen._board_view
 	var player_bar: PlayerBar = game_screen.player_bar
 
-	if setup_panel.visible or not game_screen.visible:
+	if setup_screen.visible or not game_screen.visible:
 		print("FAIL: starting a game must switch from the setup panel to the game screen")
 		ok = false
 	if board_view.get_child_count() == 0:
@@ -138,8 +143,8 @@ func _run() -> bool:
 		print("FAIL: the board must sit below the player bar")
 		ok = false
 
-	var controller: LocalGameController = main._controller
-	var state: MemoryGameState = controller.state
+	# The room's own, unfiltered state - what lies where, also face down.
+	var state: MemoryGameState = (main.session as LocalSession)._room.game_state
 
 	var first_card: MemoryCardView = board_view.card_at(0)
 	if first_card.text != "?":
@@ -180,7 +185,7 @@ func _run() -> bool:
 				print("FAIL: no card may be flipped while a missed turn's cards still lie open")
 				ok = false
 			break
-	if main._turn_shown_id != missing_player or state.current_player_id() == missing_player:
+	if game_screen._turn_shown_id != missing_player or state.current_player_id() == missing_player:
 		print("FAIL: the next player must be shown as on turn only once the missed cards are face down again")
 		ok = false
 
@@ -192,7 +197,7 @@ func _run() -> bool:
 	if first_card.text != "?" or second_card.text != "?":
 		print("FAIL: a missed pair must flip back face-down after the reveal delay")
 		ok = false
-	if main._turn_shown_id != state.current_player_id():
+	if game_screen._turn_shown_id != state.current_player_id():
 		print("FAIL: once the missed cards are face down the next player must be on turn")
 		ok = false
 
@@ -280,7 +285,7 @@ func _run() -> bool:
 	if game_screen.end_dialog != null:
 		print("FAIL: 'play again' must close the end-of-game dialog and start a fresh game")
 		ok = false
-	if main._controller.state.phase != MemoryGameState.Phase.PLAYING:
+	if main.session.state.phase != MemoryGameState.Phase.PLAYING:
 		print("FAIL: 'play again' must leave the game in the PLAYING phase")
 		ok = false
 	if board_view.card_at(0).text != "?":
@@ -304,7 +309,7 @@ func _run() -> bool:
 			ok = false
 		quit_button.pressed.emit()
 		ConfirmDialog.open_dialog.confirm()
-		if game_screen.visible or not setup_panel.visible:
+		if main.view != null or not setup_screen.visible:
 			print("FAIL: confirming 'Beenden' must lead back to the local setup")
 			ok = false
 
