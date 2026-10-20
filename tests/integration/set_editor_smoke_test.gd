@@ -133,6 +133,23 @@ func _run() -> bool:
 	var named_row: Node = editor._groups_box.get_child(0)
 	if named_row.get_child_count() != 4:
 		return _fail("every group must get a cell for the added member")
+	var member_fields: Array = []
+	for member_row in editor._members_box.get_children():
+		member_fields.append(member_row.get_child(0))
+	if member_fields[0].placeholder_text != "Name" or member_fields[1].placeholder_text != "Gruppenmitglied 1" or member_fields[2].placeholder_text != "Gruppenmitglied 2":
+		return _fail("below a name member the members must be counted from 1")
+	# Tab in a member's name field leads to the next member's, Shift+Tab back.
+	var member_tab := InputEventKey.new()
+	member_tab.keycode = KEY_TAB
+	member_tab.pressed = true
+	member_fields[0].grab_focus()
+	member_fields[0].gui_input.emit(member_tab)
+	if root.gui_get_focus_owner() != member_fields[1]:
+		return _fail("Tab in a member's name field must lead to the next member's name field")
+	member_tab.shift_pressed = true
+	member_fields[1].gui_input.emit(member_tab)
+	if root.gui_get_focus_owner() != member_fields[0]:
+		return _fail("Shift+Tab must lead back to the member above")
 	_type(editor._name_edit, TEST_SET_NAME)
 	_type(named_row.get_child(0), "Mikroskop")
 	var named_picture := Image.create_empty(400, 300, false, Image.FORMAT_RGB8)

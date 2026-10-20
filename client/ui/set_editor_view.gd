@@ -45,6 +45,9 @@ const EMPTY_PICTURE_TEXT := "+"
 const REMOVE_BUTTON_WIDTH := 32
 ## Room around the copy glyph on a member's "duplizieren" button.
 const COPY_GLYPH_PADDING := 8
+## Its bold strokes look as grey as the thin ✕ next to it at this share
+## of the buttons' text color.
+const COPY_GLYPH_DIM := 0.8
 ## Room around the group list inside its scroll area: a focused field's
 ## outline is drawn slightly outside the field, and the scroll area cuts
 ## off whatever touches its edge.
@@ -616,7 +619,7 @@ func _rebuild_members() -> void:
 		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 
 		var name_field := LineEdit.new()
-		name_field.placeholder_text = NAME_COLUMN_LABEL if _is_name_column(i) else MEMBER_PLACEHOLDER_FORMAT % (i + 1)
+		name_field.placeholder_text = _column_label_unnamed(i)
 		name_field.text = column["name"]
 		name_field.max_length = MEMBER_NAME_MAX_LENGTH
 		name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -625,6 +628,7 @@ func _rebuild_members() -> void:
 			_rebuild_header()
 			_update_save_enabled()
 		)
+		name_field.gui_input.connect(func(event: InputEvent): _on_field_input(name_field, event, _members_box))
 		row.add_child(name_field)
 
 		var type_switch := SegmentedControl.new()
@@ -684,8 +688,10 @@ func _rebuild_members() -> void:
 
 ## The "copy" glyph of the lobby code's CopyButton, centered on a plain
 ## button - the same sign for copying here. A separate TextureRect, as in
-## CopyButton: Button.icon would not keep it centered. Dimmed while the
-## button is disabled, like the text of the buttons next to it.
+## CopyButton: Button.icon would not keep it centered. The glyph itself is
+## white; it takes the color the buttons next to it give their ▲ ▼ ✕ -
+## known once the button is in the tree and has its theme - a little
+## dimmed, as its strokes are bolder than theirs.
 func _add_copy_glyph(button: Button) -> void:
 	var glyph := TextureRect.new()
 	glyph.texture = CopyButton.default_icon()
@@ -695,8 +701,10 @@ func _add_copy_glyph(button: Button) -> void:
 	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
 		glyph.set_offset(side, COPY_GLYPH_PADDING if side in [SIDE_LEFT, SIDE_TOP] else -COPY_GLYPH_PADDING)
-	if button.disabled:
-		glyph.modulate = button.get_theme_color("font_disabled_color")
+	glyph.ready.connect(func():
+		var color: Color = button.get_theme_color("font_disabled_color" if button.disabled else "font_color")
+		glyph.modulate = Color(color.r * COPY_GLYPH_DIM, color.g * COPY_GLYPH_DIM, color.b * COPY_GLYPH_DIM, color.a)
+	)
 	button.add_child(glyph)
 
 ## The member names once more, as headings right above the groups' cells.
@@ -724,9 +732,14 @@ func _rebuild_header() -> void:
 ## The name given to the member; while it has none, its number.
 func _column_label(index: int) -> String:
 	var given: String = str(_columns[index]["name"]).strip_edges()
-	if given != "":
-		return given
-	return NAME_COLUMN_LABEL if _is_name_column(index) else MEMBER_PLACEHOLDER_FORMAT % (index + 1)
+	return given if given != "" else _column_label_unnamed(index)
+
+## "Name" for the name member, else the member's number - counted among
+## the card members, so below a name member they start at 1 again.
+func _column_label_unnamed(index: int) -> String:
+	if _is_name_column(index):
+		return NAME_COLUMN_LABEL
+	return MEMBER_PLACEHOLDER_FORMAT % (index + (0 if _first_is_name else 1))
 
 ## What an empty text cell of the column at `index` shows.
 func _cell_placeholder(index: int) -> String:
@@ -799,16 +812,19 @@ func _make_cell(column: Dictionary) -> Control:
 ## Tab in a group's text field leads down its column - to the same
 ## member's field in the next group (Shift+Tab: the previous one) - the
 ## way such a list is typically filled in. From the last group on, Tab
-## moves on as it does everywhere else.
-func _on_field_input(field: LineEdit, event: InputEvent) -> void:
+## moves on as it does everywhere else. The members' name fields work the
+## same way, from one member to the next.
+func _on_field_input(field: LineEdit, event: InputEvent, rows: Container = null) -> void:
+	if rows == null:
+		rows = _groups_box
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.keycode != KEY_TAB:
 		return
 	var row: Node = field.get_parent()
 	var target_row: int = row.get_index() + (-1 if key.shift_pressed else 1)
-	if target_row < 0 or target_row >= _groups_box.get_child_count():
+	if target_row < 0 or target_row >= rows.get_child_count():
 		return
-	var target := _groups_box.get_child(target_row).get_child(field.get_index()) as LineEdit
+	var target := rows.get_child(target_row).get_child(field.get_index()) as LineEdit
 	if target == null:
 		return
 	target.grab_focus()
