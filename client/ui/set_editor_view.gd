@@ -43,6 +43,8 @@ const PICTURE_SIZE := 80
 const EMPTY_PICTURE_HEIGHT := 31
 const EMPTY_PICTURE_TEXT := "+"
 const REMOVE_BUTTON_WIDTH := 32
+## Room around the copy glyph on a member's "duplizieren" button.
+const COPY_GLYPH_PADDING := 8
 ## Room around the group list inside its scroll area: a focused field's
 ## outline is drawn slightly outside the field, and the scroll area cuts
 ## off whatever touches its edge.
@@ -655,11 +657,11 @@ func _rebuild_members() -> void:
 			row.add_child(move_button)
 
 		var duplicate_button := Button.new()
-		duplicate_button.text = "⧉"
 		duplicate_button.tooltip_text = "Mitglied duplizieren"
 		duplicate_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 		duplicate_button.disabled = _columns.size() >= _max_columns()
 		duplicate_button.pressed.connect(func(): _duplicate_member(column))
+		_add_copy_glyph(duplicate_button)
 		row.add_child(duplicate_button)
 
 		var remove_button := Button.new()
@@ -679,6 +681,23 @@ func _rebuild_members() -> void:
 				field.placeholder_text = _cell_placeholder(i)
 	_rebuild_header()
 	_update_save_enabled()
+
+## The "copy" glyph of the lobby code's CopyButton, centered on a plain
+## button - the same sign for copying here. A separate TextureRect, as in
+## CopyButton: Button.icon would not keep it centered. Dimmed while the
+## button is disabled, like the text of the buttons next to it.
+func _add_copy_glyph(button: Button) -> void:
+	var glyph := TextureRect.new()
+	glyph.texture = CopyButton.default_icon()
+	glyph.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	glyph.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		glyph.set_offset(side, COPY_GLYPH_PADDING if side in [SIDE_LEFT, SIDE_TOP] else -COPY_GLYPH_PADDING)
+	if button.disabled:
+		glyph.modulate = button.get_theme_color("font_disabled_color")
+	button.add_child(glyph)
 
 ## The member names once more, as headings right above the groups' cells.
 func _rebuild_header() -> void:
