@@ -150,6 +150,18 @@ func _run() -> bool:
 	member_fields[1].gui_input.emit(member_tab)
 	if root.gui_get_focus_owner() != member_fields[0]:
 		return _fail("Shift+Tab must lead back to the member above")
+	# Enter in the last member's name adds a member and goes on in its name;
+	# anywhere above it does nothing of the kind.
+	member_fields[0].text_submitted.emit("")
+	if editor._columns.size() != 3:
+		return _fail("Enter must only add a member from the last one")
+	member_fields[2].text_submitted.emit("")
+	var last_member: Node = editor._members_box.get_child(editor._members_box.get_child_count() - 1)
+	if editor._columns.size() != 4 or root.gui_get_focus_owner() != last_member.get_child(0):
+		return _fail("Enter in the last member's name must add a member and focus its name field")
+	(last_member.get_child(5) as Button).pressed.emit()
+	if editor._columns.size() != 3:
+		return _fail("the member added by Enter must be removable again")
 	_type(editor._name_edit, TEST_SET_NAME)
 	_type(named_row.get_child(0), "Mikroskop")
 	var named_picture := Image.create_empty(400, 300, false, Image.FORMAT_RGB8)

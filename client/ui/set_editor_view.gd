@@ -629,6 +629,7 @@ func _rebuild_members() -> void:
 			_update_save_enabled()
 		)
 		name_field.gui_input.connect(func(event: InputEvent): _on_field_input(name_field, event, _members_box))
+		name_field.text_submitted.connect(func(_text: String): _on_member_name_submitted(name_field))
 		row.add_child(name_field)
 
 		var type_switch := SegmentedControl.new()
@@ -842,6 +843,15 @@ func _on_field_submitted(field: LineEdit) -> void:
 	var next := _groups_box.get_child(_groups_box.get_child_count() - 1).get_child(column_index) as LineEdit
 	if next != null:
 		next.grab_focus()
+
+## The same for the members: Enter in the last member's name adds the
+## next member and goes on in its name - while there is room for one.
+func _on_member_name_submitted(field: LineEdit) -> void:
+	if field.get_parent().get_index() != _members_box.get_child_count() - 1 or _columns.size() >= _max_columns():
+		return
+	_add_member()
+	# The member lines were built anew; the new one is the last.
+	(_members_box.get_child(_members_box.get_child_count() - 1).get_child(0) as LineEdit).grab_focus()
 
 ## Picture columns are fixed-width, text columns share what is left.
 func _size_like_cell(control: Control, column: Dictionary) -> void:
