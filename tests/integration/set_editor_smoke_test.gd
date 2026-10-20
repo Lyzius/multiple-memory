@@ -1,5 +1,5 @@
 ## Real smoke test for the set editor, through the actual main.tscn and a
-## real HolidayMemoryServer on a local port: a set saved "Lokal" lands on this
+## real MultipleMemoryServer on a local port: a set saved "Lokal" lands on this
 ## device only, a set saved to the "Server" needs the server's password
 ## and then shows up in the server's public catalog, saving leads straight
 ## back to the start screen, and both kinds can be deleted again. Cleans
@@ -16,7 +16,7 @@ const SETTINGS_PATH := "user://test_settings.cfg"
 const PICTURE_PATH := "user://test_picture.png"
 const WAIT_TIMEOUT_MS := 8000
 
-var server: HolidayMemoryServer
+var server: MultipleMemoryServer
 var main: GameApp
 var editor: SetEditorView
 
@@ -99,7 +99,7 @@ func _run() -> bool:
 	_clean_up()
 	ContentLibrary.seed_examples(SERVER_DIR)
 	var no_sets: Array[ContentSet] = []
-	server = HolidayMemoryServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
+	server = MultipleMemoryServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	if server.start(PORT) != OK:
 		return _fail("the test server could not listen on port %d" % PORT)
 	var example: ContentSet = ContentLoader.load_all(ContentLibrary.EXAMPLES_DIR)[0]
@@ -429,7 +429,7 @@ func _run() -> bool:
 	editor.closed.emit()
 	if not FileAccess.file_exists(SERVER_DIR.path_join(TEST_SET_ID + ".json")):
 		return _fail("the server must persist an uploaded set so it survives a restart")
-	var restarted := HolidayMemoryServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
+	var restarted := MultipleMemoryServer.new(no_sets, SERVER_PASSWORD, SERVER_DIR)
 	var survived := false
 	for set in restarted.catalog.get_sets():
 		if set.id == TEST_SET_ID:

@@ -1,5 +1,5 @@
-## Holiday Memory as an app: the frame (GameApp, addons/shared) with the
-## game (HolidayMemoryGame, addons/holiday_memory) in it. What is decided
+## Multiple Memory as an app: the frame (GameApp, addons/shared) with the
+## game (MultipleMemoryGame, addons/multiple_memory) in it. What is decided
 ## here is the app's own: which server it plays on, that there is a local
 ## mode and "Beenden", which memory set the host picks (in the waiting
 ## room, and on the local setup), and the set editor - a screen of this
@@ -14,9 +14,9 @@ extends GameApp
 ## web build needs it: an https page may not open a plain ws:// socket.
 ## For a server on this machine or in the LAN start the client with
 ## `-- --server=ws://localhost:9081`.
-const DEFAULT_SERVER_URL := "wss://holiday-memory.duckdns.org/ws"
+const DEFAULT_SERVER_URL := "wss://multiple-memory.duckdns.org/ws"
 ## Only for the small line at the bottom of the start screen.
-const DISPLAY_SERVER_URL := "https://holiday-memory.duckdns.org/"
+const DISPLAY_SERVER_URL := "https://multiple-memory.duckdns.org/"
 
 const EDIT_SETS_BUTTON := "Sets bearbeiten"
 const MEMORY_SET_LABEL := "Memory-Set"
@@ -56,7 +56,7 @@ var _local_choices: Array = []
 var _server_sets: Dictionary = {}
 
 func _configure() -> void:
-	module = HolidayMemoryGame.new()
+	module = MultipleMemoryGame.new()
 	default_server_url = DEFAULT_SERVER_URL
 	display_server_url = DISPLAY_SERVER_URL
 	local_mode = true
@@ -82,7 +82,7 @@ func show_set_editor() -> void:
 
 ## A set's playable groups as GroupSelectionBox takes them.
 static func groups_of(set: ContentSet) -> Array:
-	return HolidayMemoryRoom.groups_meta(set)
+	return MultipleMemoryRoom.groups_meta(set)
 
 # ---------------------------------------------------------------------------
 # Waiting room: the host picks the set and which of its groups are played;

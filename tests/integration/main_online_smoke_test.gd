@@ -1,4 +1,4 @@
-## End-to-end test of the online mode: a real HolidayMemoryServer on a local
+## End-to-end test of the online mode: a real MultipleMemoryServer on a local
 ## port and two instances of the actual main.tscn talking to it over real
 ## WebSockets, driven only through the UI (start screen -> waiting room ->
 ## game -> end dialog vote -> next Partie -> "Beenden" -> one player's
@@ -11,7 +11,7 @@ extends SceneTree
 const PORT := 9098
 const WAIT_TIMEOUT_MS := 5000
 
-var server: HolidayMemoryServer
+var server: MultipleMemoryServer
 var main_a: GameApp
 var main_b: GameApp
 
@@ -44,7 +44,7 @@ func _enter_name(main: GameApp, player_name: String) -> void:
 	name_edit.text_changed.emit(player_name)
 
 func _run() -> bool:
-	server = HolidayMemoryServer.new(ContentLoader.load_all())
+	server = MultipleMemoryServer.new(ContentLoader.load_all())
 	if server.start(PORT) != OK:
 		return _fail("the test server could not listen on port %d" % PORT)
 
@@ -96,7 +96,7 @@ func _run() -> bool:
 	if main_a.lobby.visible or main_b.lobby.visible:
 		return _fail("the lobby must be hidden while a Partie runs")
 
-	var room: HolidayMemoryRoom = server.room_manager.rooms[room_id]
+	var room: MultipleMemoryRoom = server.room_manager.rooms[room_id]
 	if not await _play_all_groups(room):
 		return false
 
@@ -170,7 +170,7 @@ func _in_game(main: GameApp) -> bool:
 ## through real clicks on that client's board. Hidden cards carry no group
 ## on the clients, so which positions belong together comes from the
 ## server's own state.
-func _play_all_groups(room: HolidayMemoryRoom) -> bool:
+func _play_all_groups(room: MultipleMemoryRoom) -> bool:
 	var acting_id: int = room.game_state.current_player_id()
 	var acting: GameApp = main_a if main_a.view.session.my_player_id == acting_id else main_b
 	var watching: GameApp = main_b if acting == main_a else main_a

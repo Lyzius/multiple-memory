@@ -1,4 +1,4 @@
-# Holiday Memory
+# Multiple Memory
 
 Eine digitale Umsetzung eines Memory-artigen Kartenspiels mit **Gruppen statt
 Paaren**: eine Gruppe kann aus mehr als zwei Kärtchen bestehen, und ihre
@@ -20,14 +20,14 @@ lokal und als serverautoritatives Online-Multiplayer-Spiel.
 * [ ] Phase 8 – Polishing
 
 Die App ist der gemeinsame Rahmen aus `addons/shared` mit dem Spiel aus
-`addons/holiday_memory` darin: online gegen den Server oder lokal als
+`addons/multiple_memory` darin: online gegen den Server oder lokal als
 Hotseat-Spiel auf einem Gerät - Startscreen, Warteraum und
 Spielbildschirm im gemeinsamen Design. Bricht die Verbindung mitten in
 einer Partie ab, bleibt der Platz frei und man kann zurückkehren; wer
 abwesend am Zug ist, wird nach einer Weile übersprungen. Die Windows-App
 kann zusätzlich Content-Sets anlegen, privat oder für alle auf dem Server -
 mit echten Bildern, die im Set mitreisen. Der Web-Build läuft unter
-`https://holiday-memory.duckdns.org/`.
+`https://multiple-memory.duckdns.org/`.
 
 ## Abhängigkeiten (Git-Submodule)
 
@@ -40,9 +40,9 @@ kommt aus zwei Submodulen:
 * `addons/shared` → `../../general` - der Rahmen, für jede App gleich:
   `GameApp`, `GameServer`/`GameRoom`, `GameView`, Sitzungen (online und
   lokal), Networking, Test-Framework, `GameColors` und die UI-Bausteine
-* `addons/holiday_memory` → `../../games/holiday-memory` - das Spiel:
-  Regeln, Content-Modell, `HolidayMemoryRoom`, der Spielbildschirm
-  (`MemoryGameView`, `BoardView`) und `HolidayMemoryGame`, die
+* `addons/multiple_memory` → `../../games/multiple-memory` - das Spiel:
+  Regeln, Content-Modell, `MultipleMemoryRoom`, der Spielbildschirm
+  (`MemoryGameView`, `BoardView`) und `MultipleMemoryGame`, die
   Beschreibung des Spiels für den Rahmen - **die einzige Kopie**, nicht
   nur eine Referenz
 
@@ -107,7 +107,7 @@ bietet:
   Set-Editor.
 
 Der Client verbindet sich mit dem gehosteten Server
-(`wss://holiday-memory.duckdns.org/ws`). Gegen einen Server auf dem eigenen
+(`wss://multiple-memory.duckdns.org/ws`). Gegen einen Server auf dem eigenen
 Rechner oder im LAN:
 
 ```bash
@@ -134,11 +134,11 @@ selbst seine privaten ("Nur lokal") Sets - die schickt sein Client für
 genau diese Lobby mit, ohne dass sie öffentlich werden.
 
 Hochladen und Löschen verlangt das Server-Passwort. Der Server liest es aus
-der Umgebungsvariable `HOLIDAY_MEMORY_ADMIN_TOKEN`; ist sie nicht gesetzt,
+der Umgebungsvariable `MULTIPLE_MEMORY_ADMIN_TOKEN`; ist sie nicht gesetzt,
 nimmt er gar keine Sets an. Lokal zum Ausprobieren:
 
 ```bash
-HOLIDAY_MEMORY_ADMIN_TOKEN=geheim godot --headless --path . --script res://server/main.gd
+MULTIPLE_MEMORY_ADMIN_TOKEN=geheim godot --headless --path . --script res://server/main.gd
 ```
 
 Auf der VM erzeugt `deploy.sh setup` einmalig ein zufälliges Passwort
@@ -148,12 +148,12 @@ erfolgreichen Eingabe auf diesem Gerät.
 ## Server hosten
 
 Die Skripte dafür sind spielunabhängig und liegen in
-`addons/shared/tools/deploy/`; was an Holiday Memory spezifisch ist (Name,
+`addons/shared/tools/deploy/`; was an Multiple Memory spezifisch ist (Name,
 Port 9081, Domain), steht in `tools/deploy/deploy.env`. Der Server läuft
 neben Color Party auf derselben VM, mit eigenem Dienst, eigenem
 Verzeichnis und eigener Domain.
 
-Vorher einmalig: `holiday-memory.duckdns.org` im DuckDNS-Dashboard auf die
+Vorher einmalig: `multiple-memory.duckdns.org` im DuckDNS-Dashboard auf die
 öffentliche IP der VM zeigen lassen (oder `DUCKDNS_TOKEN=<token>` beim
 `setup`-Aufruf mitgeben, dann erledigt das Skript es).
 

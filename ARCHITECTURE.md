@@ -3,32 +3,32 @@
 ## Überblick
 
 Dieses Repo ist nur die Schnittstelle zwischen dem allgemeinen Design
-(`addons/shared`) und dem Spiel selbst (`addons/holiday_memory`) - gleicher
+(`addons/shared`) und dem Spiel selbst (`addons/multiple_memory`) - gleicher
 Aufbau wie `apps/color-party`:
 
 ```
 addons/shared/          Allgemein    - alles Spielunabhängige: Rng/Action-Basisklasse/Protokoll/
                                        Room-Basisklassen/Tests, das Design (GameColors, LobbyScreen,
                                        GameScreen mit PlayerBar + EndGameDialog, ...), Deploy-Skripte
-addons/holiday_memory/  Spiel        - Game Core (reines GDScript, RefCounted), State-Filter,
-                                       HolidayMemoryRoom/-RoomManager, und ui/: das Spielfeld
+addons/multiple_memory/  Spiel        - Game Core (reines GDScript, RefCounted), State-Filter,
+                                       MultipleMemoryRoom/-RoomManager, und ui/: das Spielfeld
                                        (BoardView/MemoryCardView) - der einzige Teil eines Bildschirms,
                                        der dem Spiel selbst gehört
 client/                  Verknüpfung  - füllt die Leerstellen des Designs mit dem Spiel:
                                        welches Event welche Anzeige ändert, was in Spielerleiste
                                        und Rangliste steht, Content-Set-Auswahl, Set-Editor
-server/                  Server       - Socket-Code, dispatcht an HolidayMemoryRoom/-RoomManager
+server/                  Server       - Socket-Code, dispatcht an MultipleMemoryRoom/-RoomManager
 ```
 
 **Der Game Core darf nicht von Client oder Server abhängen.** Keine der
-Klassen unter `addons/holiday_memory/` erweitert `Node`, referenziert eine
+Klassen unter `addons/multiple_memory/` erweitert `Node`, referenziert eine
 Scene oder weiß etwas von Netzwerk, Fenstern oder Eingabegeräten.
 
-## Submodule (`addons/shared`, `addons/holiday_memory`)
+## Submodule (`addons/shared`, `addons/multiple_memory`)
 
 Der Game Core liegt nicht in diesem Repo, sondern in zwei Git-Submodulen -
 siehe README "Abhängigkeiten". `addons/shared` ist spielübergreifend
-geteilter Code (auch von Color Party genutzt); `addons/holiday_memory` ist
+geteilter Code (auch von Color Party genutzt); `addons/multiple_memory` ist
 dieses Spiels eigener, alleiniger Game Core (keine lokale Kopie, keine
 Referenz - der einzige Ort, an dem dieser Code existiert). Referenzen
 laufen überall nur über Godots globale `class_name`-Auflösung
@@ -42,7 +42,7 @@ im selben Repo, würde das Einhängen eines Spiels automatisch auch die
 Klassen des anderen mit einhängen - und beide Spiele verwenden aus
 Konvention dieselben Namen (`MemoryCard`, `MemoryRules`, `MemoryGameState`, ...), was zu
 einer projektweiten `class_name`-Kollision in Godot führt. Deshalb ist
-`addons/holiday_memory` ein eigenes Repository, nicht Teil desselben Repos
+`addons/multiple_memory` ein eigenes Repository, nicht Teil desselben Repos
 wie Color Partys Game Core.
 
 ## Datenfluss
@@ -61,7 +61,7 @@ Der Ablauf ist überall identisch - im lokalen Spiel, auf dem Server und in
 Tests. Eine ungültige Action wird von `validate()` abgelehnt, bevor
 `apply()` überhaupt aufgerufen wird, und verändert den MemoryGameState nicht.
 
-## MemoryGameState (`addons/holiday_memory/game_state.gd`)
+## MemoryGameState (`addons/multiple_memory/game_state.gd`)
 
 Beschreibt eine einzelne Partie (immer genau ein Durchgang) vollständig:
 
@@ -80,7 +80,7 @@ für die später folgende Netzwerk-Sichtbarkeitsfilterung. Das `rng`-Feld wird
 bewusst nicht serialisiert: Nach `MemoryRules.start_game()` liest `apply()` nie
 wieder Zufall.
 
-## MemoryCard (`addons/holiday_memory/card.gd`)
+## MemoryCard (`addons/multiple_memory/card.gd`)
 
 Ein Kärtchen bewegt sich nie - `position` ist daher für die ganze Partie ein
 stabiler Identifier, nicht nur eine Platzierung. Zustand ist einer von
@@ -90,7 +90,7 @@ gibt sie immer vollständig zurück - es ist Aufgabe der (noch nicht
 implementierten) Netzwerkschicht, sie für noch verdeckte Kärtchen vor dem
 Versand zu entfernen (siehe Abschnitt "Sicherheit" unten).
 
-## Content-Modell (`addons/holiday_memory/content_*.gd`)
+## Content-Modell (`addons/multiple_memory/content_*.gd`)
 
 ```
 ContentSet          -- z. B. "Tiere", vom Host in der Lobby wählbar
@@ -112,7 +112,7 @@ Der Host wählt in der Lobby:
 gemischt - eine bestimmte Mischung ist nicht vorgeschrieben) und baut daraus die
 tatsächlichen `MemoryCard`-Instanzen.
 
-## Content-Autorenformat (`addons/holiday_memory/content_loader.gd`)
+## Content-Autorenformat (`addons/multiple_memory/content_loader.gd`)
 
 `ContentLoader.load_all()` liest jede `assets/content/*.json`-Datei ein und
 baut daraus `ContentSet`-Instanzen - die Datei-Struktur ist exakt
@@ -124,7 +124,7 @@ Editor-Kenntnisse bearbeitet werden kann. Siehe
 Eine fehlerhafte Datei wird einzeln übersprungen (mit Warnung), nicht die
 ganze Content-Bibliothek verworfen.
 
-## Actions (`addons/holiday_memory/actions/`)
+## Actions (`addons/multiple_memory/actions/`)
 
 Nur eine spielinterne Action: `FlipCardAction(player_id, position)`.
 
@@ -137,7 +137,7 @@ Das Auflösen einer vollen oder verfehlten Gruppe ist **automatisch** in
 `MemoryRules.apply()` erkannt, sobald `pending_positions.size() == group_size` -
 keine eigene Action dafür.
 
-## Events (`addons/holiday_memory/events/`)
+## Events (`addons/multiple_memory/events/`)
 
 `GameStartedEvent`, `CardFlippedEvent`, `GroupCompletedEvent`,
 `CardsHiddenAgainEvent`, `MemoryTurnChangedEvent`, `ScoreChangedEvent`,
@@ -167,44 +167,44 @@ Punktegleichstand am Spielende gibt es mehrere Sieger (`winner_ids`).
 ## Rahmen, Spiel, App
 
 Die App ist der Rahmen aus `addons/shared` (`general`) mit dem Spiel aus
-`addons/holiday_memory` darin. Was in jedem Spiel gleich läuft, steht nur
+`addons/multiple_memory` darin. Was in jedem Spiel gleich läuft, steht nur
 dort; was dieses Spiel ausmacht, im Spielpaket; hier in der App nur, was
 die App entscheidet:
 
 | Wo | Was |
 |---|---|
 | `addons/shared` (Rahmen) | `GameApp` (Startscreen, Warteraum, lokales Setup, Spielbildschirm, Wiederverbinden), `GameServer`/`GameRoom` (Lobby, Start, Abstimmungen "Noch ein Spiel"/"Beenden", einzeln zurück zur Lobby, Abwesende, Reconnect), `GameView` (Spielerleiste, Ergebnis-Dialog, Beenden) |
-| `addons/holiday_memory` (Spiel) | Regeln, `HolidayMemoryRoom`, `MemoryGameView` mit `BoardView`, `HolidayMemoryGame` (Name, Spielerzahl, Rangliste, "n Gruppen") |
+| `addons/multiple_memory` (Spiel) | Regeln, `MultipleMemoryRoom`, `MemoryGameView` mit `BoardView`, `MultipleMemoryGame` (Name, Spielerzahl, Rangliste, "n Gruppen") |
 | App | `client/main.gd` (Server, Lokalmodus und Beenden an, Set-Auswahl im Warteraum und im lokalen Setup, Set-Editor), `server/` (Set-Katalog), Content-Ablage, Set-Editor |
 
-## Server (`server/`, `addons/holiday_memory/server/`)
+## Server (`server/`, `addons/multiple_memory/server/`)
 
 ```
-Client ──{"type":"action", "action": {"position": N}}──▶ HolidayMemoryServer (GameServer)
+Client ──{"type":"action", "action": {"position": N}}──▶ MultipleMemoryServer (GameServer)
                                                             │
                                                    GameRoom.apply_action()
                                                             │
-                                       HolidayMemoryRoom: MemoryRules.validate()/apply()
+                                       MultipleMemoryRoom: MemoryRules.validate()/apply()
                                                             │
-                                       HolidayMemoryStateFilter.filter_hidden_cards()
+                                       MultipleMemoryStateFilter.filter_hidden_cards()
                                                             │
 Client ◀──{"type":"game_updated", "state", "events", "info"}── an alle in der Partie
 ```
 
-* `addons/holiday_memory/state_filter.gd` (`HolidayMemoryStateFilter`) -
+* `addons/multiple_memory/state_filter.gd` (`MultipleMemoryStateFilter`) -
   die einzige Stelle, die `MemoryGameState.to_dict()` vor dem Versand
   kürzt: jedes verdeckte Kärtchen verliert `content_type`/`content_ref`/
   `group_id` (Entwicklungsauftrag §26). Kein Kärtchen gehört einem Spieler
   privat, die Sicht ist für alle gleich.
-* `addons/holiday_memory/server/holiday_memory_room.gd`
-  (`HolidayMemoryRoom`, erweitert `GameRoom` aus dem Rahmen) - nur das
+* `addons/multiple_memory/server/multiple_memory_room.gd`
+  (`MultipleMemoryRoom`, erweitert `GameRoom` aus dem Rahmen) - nur das
   Spieleigene: welches Set (aus dem `ContentCatalog` oder ein eigenes des
   Hosts nur für diesen Raum) mit welchen Gruppen, eine Partie starten,
   Kärtchen aufdecken, Zug überspringen. Der Ablauf drumherum - Warteraum,
   Partie, Ergebnis, "Noch ein Spiel" als Abstimmung, "Beenden" als
   Abstimmung, einzeln zurück zur Lobby, Abwesende - ist `GameRoom`s. Jede
   Partie ist unabhängig, Scores starten immer bei 0.
-* `server/memory_server.gd` (`HolidayMemoryServer`, erweitert `GameServer`)
+* `server/memory_server.gd` (`MultipleMemoryServer`, erweitert `GameServer`)
   \- der Set-Katalog (`list_content_sets`, `get_content_set`,
   `save_content_set`, `delete_content_set`, siehe "Content-Sets: zwei
   Orte"); alles übrige ist `GameServer`. Bricht die Verbindung eines
@@ -219,8 +219,8 @@ Client ◀──{"type":"game_updated", "state", "events", "info"}── an alle
 
 Kein externes Testaddon - ein ~40-Zeilen-Runner (`TestFramework` aus
 `addons/shared`). `bash tools/run-tests.sh` führt alle Tests aus: die des
-Rahmens (`addons/shared/tests/`), des Spiels (`addons/holiday_memory/
-tests/`: Regeln, Content-Laden, `HolidayMemoryRoom`) und die der App:
+Rahmens (`addons/shared/tests/`), des Spiels (`addons/multiple_memory/
+tests/`: Regeln, Content-Laden, `MultipleMemoryRoom`) und die der App:
 
 * `tests/integration/main_local_smoke_test.gd` - instanziiert
   `client/scenes/main.tscn` und spielt lokal ein komplettes Spiel über die
@@ -229,7 +229,7 @@ tests/`: Regeln, Content-Laden, `HolidayMemoryRoom`) und die der App:
   `SceneTree`-`--script`-Kontext erst nach einem abgewarteten
   `process_frame`, nicht synchron bei `add_child()`.
 * `tests/integration/main_online_smoke_test.gd` - ein echter
-  `HolidayMemoryServer` auf einem lokalen Port und zwei Instanzen von
+  `MultipleMemoryServer` auf einem lokalen Port und zwei Instanzen von
   `main.tscn`, nur über die UI gesteuert (Lobby erstellen/beitreten,
   Start, komplette Partie, Abstimmung "Noch ein Spiel", "Beenden", ein
   Spieler verliert die Verbindung und wird übersprungen). Läuft auf dem
@@ -269,7 +269,7 @@ Namensfarbe in der Leiste, alles andere das Brett selbst.
 
 **Lokal und online, ein Code.** Der Spielbildschirm spielt immer über eine
 `GameSession` des Rahmens: `OnlineSession` schickt Züge an den Server,
-`LocalSession` betreibt denselben `HolidayMemoryRoom` direkt auf dem
+`LocalSession` betreibt denselben `MultipleMemoryRoom` direkt auf dem
 Gerät - mit denselben Aufrufen wie der Server, sodass beides nicht
 auseinanderlaufen kann.
 
@@ -306,17 +306,17 @@ keine zweite Content-Pipeline.
   und beim Host im Warteraum, jeweils mit "(privat)". Wählt der Host ein
   privates Set, schickt `configure` das Set selbst mit; der Server
   prüft es (`ContentLoader.validate()`) und verwendet es nur für diesen
-  Room (`HolidayMemoryRoom._custom_set`) - es landet nie im Katalog.
+  Room (`MultipleMemoryRoom._custom_set`) - es landet nie im Katalog.
 * **Server:** der Editor öffnet eine eigene kurze Verbindung und schickt
   `save_content_set`/`delete_content_set` mit dem Server-Passwort.
-  `HolidayMemoryServer` prüft Passwort und Set, schreibt es nach
+  `MultipleMemoryServer` prüft Passwort und Set, schreibt es nach
   `user://server_content/` (überlebt Neustarts und Deploys) und nimmt es
   in den Katalog auf, den sich alle Rooms teilen - offene Lobbys sehen es
   sofort. `list_content_sets` liefert den Katalog (ohne Passwort; Set-Inhalte
   sind kein Geheimnis, nur wo ein Kärtchen liegt).
 
 Das Passwort kommt serverseitig aus der Umgebungsvariable
-`HOLIDAY_MEMORY_ADMIN_TOKEN` (nicht von der Kommandozeile, damit es weder
+`MULTIPLE_MEMORY_ADMIN_TOKEN` (nicht von der Kommandozeile, damit es weder
 in der Prozessliste noch im Repo steht); ohne sie sind Uploads abgeschaltet.
 Weil ein Set-`id` zugleich Dateiname ist, lässt `validate()` nur
 `a-z0-9_-` zu und begrenzt Gruppenzahl und Textlängen - alles, was über das
@@ -326,7 +326,7 @@ Netz hereinkommt, läuft dort durch.
 
 Wie bei Color Party: der Godot-Server läuft als systemd-Dienst auf der VM
 und spricht nur lokal `ws://` (127.0.0.1:9081); nginx davor terminiert TLS
-und leitet `wss://holiday-memory.duckdns.org/ws` an ihn weiter. Die Skripte
+und leitet `wss://multiple-memory.duckdns.org/ws` an ihn weiter. Die Skripte
 sind spielunabhängig und liegen in `general` - jedes Spiel bringt nur
 seine `deploy.env` mit und bekommt eigenen Dienst, eigenes Verzeichnis,
 eigene nginx-Site und eigenes Zertifikat, sodass mehrere Spiele sich eine
@@ -346,7 +346,7 @@ Online reisen die Bilder genau einmal: der Server schickt sie beim
 Spielstart als `game_assets` an alle im Room, Karten und Events nennen
 danach nur noch die kurze Bild-ID (`content_ref`). Welche Bilder ein Set
 hat, ist kein Geheimnis - nur wo sie liegen, und das filtert weiterhin
-`HolidayMemoryStateFilter`. Damit so eine Nachricht durchpasst, stellen
+`MultipleMemoryStateFilter`. Damit so eine Nachricht durchpasst, stellen
 Client (`NetworkClient`) und Server ihre WebSocket-Puffer auf
 `NetworkProtocol.MAX_MESSAGE_BYTES` (1 MiB); `ContentLoader` begrenzt die
 Bilder eines Sets auf zusammen 512 KiB. Der Katalog für den Editor

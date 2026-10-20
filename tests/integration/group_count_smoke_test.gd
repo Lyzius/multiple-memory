@@ -42,7 +42,7 @@ func _run() -> bool:
 	var box := GroupSelectionBox.new()
 	root.add_child(box)
 	await process_frame
-	box.set_groups(HolidayMemoryRoom.groups_meta(set), set.roles.size())
+	box.set_groups(MultipleMemoryRoom.groups_meta(set), set.roles.size())
 	var expected := ["6 (18 Karten)", "12 (36 Karten)", "20 (60 Karten)", "Alle 28 (84 Karten)"]
 	if _item_texts(box.picker) != expected:
 		return _fail("28 groups of 3 must offer %s, got %s" % [expected, _item_texts(box.picker)])
@@ -75,7 +75,7 @@ func _run() -> bool:
 	# What a waiting room shows is what the room is configured with.
 	var mirror := GroupSelectionBox.new()
 	root.add_child(mirror)
-	mirror.set_groups(HolidayMemoryRoom.groups_meta(set), set.roles.size())
+	mirror.set_groups(MultipleMemoryRoom.groups_meta(set), set.roles.size())
 	mirror.apply_selection(selection)
 	if mirror.group_selection() != selection:
 		return _fail("a selection must be shown again exactly as it was made")

@@ -1,6 +1,6 @@
 [submodule "addons/shared"]
 	path = addons/shared
 	url = ../../general
-[submodule "addons/holiday_memory"]
-	path = addons/holiday_memory
-	url = ../../games/holiday-memory
+[submodule "addons/multiple_memory"]
+	path = addons/multiple_memory
+	url = ../../games/multiple-memory

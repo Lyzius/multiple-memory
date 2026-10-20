@@ -6,9 +6,9 @@ const DEFAULT_PORT := 9081
 ## Whoever knows this value may change the public set catalog from the set
 ## editor. Read from the environment, not the command line, so it shows up
 ## neither in the process list nor in the repo. Unset = uploads disabled.
-const ADMIN_TOKEN_ENV := "HOLIDAY_MEMORY_ADMIN_TOKEN"
+const ADMIN_TOKEN_ENV := "MULTIPLE_MEMORY_ADMIN_TOKEN"
 
-var _server: HolidayMemoryServer
+var _server: MultipleMemoryServer
 
 func _initialize() -> void:
 	var options := ServerCli.parse(DEFAULT_PORT)
@@ -18,7 +18,7 @@ func _initialize() -> void:
 	# every other set here.
 	ContentLibrary.seed_examples(ContentLibrary.SERVER_DIR)
 	var no_extra_sets: Array[ContentSet] = []
-	_server = HolidayMemoryServer.new(no_extra_sets, admin_token, ContentLibrary.SERVER_DIR)
+	_server = MultipleMemoryServer.new(no_extra_sets, admin_token, ContentLibrary.SERVER_DIR)
 	var set_count: int = _server.catalog.get_sets().size()
 	if set_count == 0:
 		push_error("No memory sets found - the server cannot start any game without at least one.")
@@ -28,7 +28,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 
-	print("Holiday Memory server listening on port %d (%d memory set(s) loaded, set uploads %s)" % [options["port"], set_count, "enabled" if admin_token != "" else "disabled"])
+	print("Multiple Memory server listening on port %d (%d memory set(s) loaded, set uploads %s)" % [options["port"], set_count, "enabled" if admin_token != "" else "disabled"])
 
 ## SceneTree's own per-frame hook, so the server keeps polling for as long
 ## as the process runs. Returning false keeps the main loop going.

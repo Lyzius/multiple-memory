@@ -1,11 +1,11 @@
-## Holiday Memory's server: the frame's GameServer for the game, plus what
+## Multiple Memory's server: the frame's GameServer for the game, plus what
 ## this app offers besides playing - its catalog of memory sets, asked
 ## about and changed from outside of any room (the local setup lists the
 ## sets, the set editor uploads and deletes them).
 ##
 ## A player who drops mid-game keeps their seat; their turn passes on
 ## after a while instead of holding everyone up.
-class_name HolidayMemoryServer
+class_name MultipleMemoryServer
 extends GameServer
 
 var catalog: ContentCatalog
@@ -20,7 +20,7 @@ var _upload_dir: String
 ## test hands in; the real server keeps all of its sets in upload_dir.
 func _init(initial_sets: Array[ContentSet], admin_token: String = "", upload_dir: String = "") -> void:
 	catalog = ContentCatalog.new(initial_sets)
-	super(GameServer.rooms_of(HolidayMemoryGame.new(), catalog), GameServer.Afk.SKIP_TURN)
+	super(GameServer.rooms_of(MultipleMemoryGame.new(), catalog), GameServer.Afk.SKIP_TURN)
 	_admin_token = admin_token
 	_upload_dir = upload_dir
 	if upload_dir != "":
@@ -49,7 +49,7 @@ func _handle_list_content_sets(peer_id: int) -> void:
 		var set_data := set.to_dict()
 		set_data.erase("images")
 		set_data["playable"] = set.is_playable()
-		set_data["playable_groups"] = HolidayMemoryRoom.groups_meta(set)
+		set_data["playable_groups"] = MultipleMemoryRoom.groups_meta(set)
 		sets.append(set_data)
 	send(peer_id, {"type": "content_sets", "sets": sets})
 
