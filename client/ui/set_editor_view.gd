@@ -633,16 +633,17 @@ func _rebuild_members() -> void:
 
 		var type_switch := SegmentedControl.new()
 		type_switch.custom_minimum_size = Vector2(MEMBER_TYPE_WIDTH, 0)
+		# "Text" is always the left option, on every member's switch.
+		# setup() starts on its first option without announcing it; the
+		# member's actual kind is then one explicit select() away.
 		if i == 0:
 			type_switch.setup([
-				{"id": TOP_NAME, "label": NAME_COLUMN_LABEL},
 				{"id": ContentRole.TYPE_TEXT, "label": COLUMN_NAMES[ContentRole.TYPE_TEXT]},
+				{"id": TOP_NAME, "label": NAME_COLUMN_LABEL},
 			])
 			type_switch.select(TOP_NAME if _first_is_name else ContentRole.TYPE_TEXT)
 			type_switch.selected.connect(func(id): _set_first_is_name(id == TOP_NAME))
 		else:
-			# Text first: setup() starts on its first option without announcing
-			# it, and a picture member is then one explicit select() away.
 			type_switch.setup([
 				{"id": ContentRole.TYPE_TEXT, "label": COLUMN_NAMES[ContentRole.TYPE_TEXT]},
 				{"id": ContentRole.TYPE_IMAGE, "label": COLUMN_NAMES[ContentRole.TYPE_IMAGE]},
