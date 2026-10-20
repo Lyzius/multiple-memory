@@ -124,6 +124,33 @@ func _run() -> bool:
 	if editor._picker.get_item_text(editor._picker.selected) != "Neues Set":
 		return _fail("while creating a set the picker must read 'Neues Set'")
 
+	# --- The first member as the groups' name instead of a card ---
+	editor._name_check.button_pressed = true
+	if editor._columns.size() != 3 or editor._columns[0]["type"] != ContentRole.TYPE_TEXT:
+		return _fail("a first picture member must stay a card, with a new text member in front of it for the name")
+	var named_row: Node = editor._groups_box.get_child(0)
+	if named_row.get_child_count() != 4:
+		return _fail("every group must get a cell for the name member")
+	_type(editor._name_edit, TEST_SET_NAME)
+	_type(named_row.get_child(0), "Mikroskop")
+	var named_picture := Image.create_empty(400, 300, false, Image.FORMAT_RGB8)
+	named_picture.fill(Color(0.3, 0.5, 0.7))
+	named_picture.save_png(PICTURE_PATH)
+	editor._set_cell_picture_from_file(named_row.get_child(1), PICTURE_PATH)
+	_type(named_row.get_child(2), "Vergrößerung")
+	var named_set: ContentSet = editor._build_set()["set"]
+	if not named_set.first_role_is_group_name or named_set.groups[0].name != "Mikroskop":
+		return _fail("the name member's entry must name the group")
+	var named_game: Dictionary = MemoryRules.start_game(named_set, named_set.card_role_ids(), {"mode": "all"}, [1, 2], {}, 1)
+	if not named_game.has("state") or named_game["state"].cards.size() != 2:
+		return _fail("the name member must not be dealt as a card")
+	editor._name_check.button_pressed = false
+	if editor._build_set()["set"].first_role_is_group_name or editor._columns.size() != 3:
+		return _fail("switched off, the name member must be a card member like any other again")
+	editor._start_new_set()
+	if editor._name_check.button_pressed or editor._columns.size() != 2:
+		return _fail("a new set must start without a name member")
+
 	# --- The example is one of the server's sets, like any other there ---
 	var example_item := SetEditorView.SERVER_NAME_FORMAT % example.name
 	if not await _wait_until(func(): return _picker_index(example_item) != -1):

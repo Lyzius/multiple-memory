@@ -21,6 +21,10 @@
 ## needs that many cards found together. The rules ask for at least one
 ## picture and one text member. Pictures are chosen from files on this computer and
 ## stored shrunk inside the set (see ContentImages).
+##
+## "Erstes Mitglied ist der Gruppenname": the first member is then no card
+## but each group's name (ContentSet.first_role_is_group_name) - always a
+## text, always first, and on top of the card members.
 class_name SetEditorView
 extends Control
 
@@ -53,7 +57,10 @@ const MEMBER_TYPE_WIDTH := 150
 const MEMBER_ROW_HEIGHT := 36
 const SPACER_BEFORE_ADD_BUTTON := 10
 const MEMBER_NAME_MAX_LENGTH := 30
+## Card members at most - a group's name, if any, comes on top.
 const MAX_COLUMNS := 6
+const NAME_CHECK_TEXT := "Erstes Mitglied ist der Gruppenname"
+const NAME_COLUMN_LABEL := "Gruppenname"
 ## Empty rows a new set starts with.
 const INITIAL_GROUPS := 2
 
@@ -88,11 +95,14 @@ var _current: Dictionary = {}
 ## {"id": String, "type": String, "name": String}. Column i is child i of
 ## every group row, of _header_row and of _members_box.
 var _columns: Array = []
+## Whether column 0 is the groups' names rather than cards.
+var _first_is_name := false
 
 var _picker: OptionButton
 var _name_edit: LineEdit
 var _members_box: VBoxContainer
 var _add_member_button: Button
+var _name_check: CheckBox
 var _header_row: HBoxContainer
 var _groups_box: VBoxContainer
 var _storage: SegmentedControl
@@ -159,6 +169,11 @@ func build_ui(title_text: String) -> void:
 	_add_member_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_add_member_button.pressed.connect(_add_member)
 	box.add_child(_add_member_button)
+	_name_check = CheckBox.new()
+	_name_check.text = NAME_CHECK_TEXT
+	_name_check.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_name_check.toggled.connect(_set_first_is_name)
+	box.add_child(_name_check)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	# The headings get the same side margins as the group list below (see
@@ -383,6 +398,8 @@ func _start_new_set() -> void:
 	_name_edit.text = ""
 	_storage.select(STORAGE_LOCAL)
 	_update_password_visible()
+	_first_is_name = false
+	_name_check.set_pressed_no_signal(false)
 	_set_columns([
 		{"id": "image_1", "type": ContentRole.TYPE_IMAGE, "name": ""},
 		{"id": "text_1", "type": ContentRole.TYPE_TEXT, "name": ""},
@@ -401,6 +418,8 @@ func _load_entry(entry: Dictionary) -> void:
 	_delete_button.disabled = false
 	_duplicate_button.disabled = false
 
+	_first_is_name = set.first_role_is_group_name
+	_name_check.set_pressed_no_signal(_first_is_name)
 	var columns: Array = []
 	for role in set.roles:
 		columns.append({"id": role.id, "type": role.content_type, "name": role.label})
@@ -430,19 +449,48 @@ func _set_columns(columns: Array) -> void:
 	_rebuild_members()
 
 func _add_member() -> void:
-	if _columns.size() >= MAX_COLUMNS:
+	if _columns.size() >= _max_columns():
 		return
+	_insert_column(_columns.size())
+	_rebuild_members()
+
+## A new, empty text member at `index`, with a cell for it in every group.
+func _insert_column(index: int) -> void:
 	var column := {"id": _free_column_id(ContentRole.TYPE_TEXT), "type": ContentRole.TYPE_TEXT, "name": ""}
-	_columns.append(column)
+	_columns.insert(index, column)
 	for row in _groups_box.get_children():
 		var cell := _make_cell(column)
 		row.add_child(cell)
-		row.move_child(cell, _columns.size() - 1)  # in front of the remove button
+		row.move_child(cell, index)  # in front of the remove button at the latest
+
+## With a name member there is one column more than there are cards.
+func _max_columns() -> int:
+	return MAX_COLUMNS + (1 if _first_is_name else 0)
+
+func _min_columns() -> int:
+	return MemoryRules.MIN_GROUP_SIZE + (1 if _first_is_name else 0)
+
+func _is_name_column(index: int) -> bool:
+	return _first_is_name and index == 0
+
+## On: the first member becomes the groups' name. It has to be a text - a
+## first picture member stays a card, and a new text member is put in
+## front of it. Enough card members are added for a group to be found.
+## Off: the first member is a card like any other again.
+func _set_first_is_name(on: bool) -> void:
+	if on == _first_is_name:
+		return
+	_first_is_name = on
+	if on:
+		if _columns.is_empty() or _columns[0]["type"] != ContentRole.TYPE_TEXT:
+			_insert_column(0)
+		while _columns.size() < _min_columns():
+			_insert_column(_columns.size())
 	_rebuild_members()
 
 func _remove_member(column: Dictionary) -> void:
 	var index: int = _columns.find(column)
-	if index == -1 or _columns.size() <= MemoryRules.MIN_GROUP_SIZE:
+	if index == -1 or _is_name_column(index) or _columns.size() <= _min_columns():
 		return
 	_columns.remove_at(index)
 	for row in _groups_box.get_children():
@@ -458,6 +506,9 @@ func _move_member(column: Dictionary, direction: int) -> void:
 	var target: int = index + direction
 	if index == -1 or target < 0 or target >= _columns.size():
 		return
+	# The name member stays first.
+	if _is_name_column(index) or _is_name_column(target):
+		return
 	_columns.remove_at(index)
 	_columns.insert(target, column)
 	for row in _groups_box.get_children():
@@ -468,7 +519,7 @@ func _move_member(column: Dictionary, direction: int) -> void:
 ## carried over, so their cells start empty again.
 func _set_member_type(column: Dictionary, content_type: String) -> void:
 	var index: int = _columns.find(column)
-	if index == -1 or column["type"] == content_type:
+	if index == -1 or column["type"] == content_type or _is_name_column(index):
 		return
 	column["type"] = content_type
 	column["id"] = _free_column_id(content_type)
@@ -508,7 +559,7 @@ func _rebuild_members() -> void:
 		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 
 		var name_field := LineEdit.new()
-		name_field.placeholder_text = MEMBER_PLACEHOLDER_FORMAT % (i + 1)
+		name_field.placeholder_text = NAME_COLUMN_LABEL if _is_name_column(i) else MEMBER_PLACEHOLDER_FORMAT % (i + 1)
 		name_field.text = column["name"]
 		name_field.max_length = MEMBER_NAME_MAX_LENGTH
 		name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -519,24 +570,35 @@ func _rebuild_members() -> void:
 		)
 		row.add_child(name_field)
 
-		var type_switch := SegmentedControl.new()
-		type_switch.custom_minimum_size = Vector2(MEMBER_TYPE_WIDTH, 0)
-		# Text first: setup() starts on its first option without announcing
-		# it, and a picture member is then one explicit select() away.
-		type_switch.setup([
-			{"id": ContentRole.TYPE_TEXT, "label": COLUMN_NAMES[ContentRole.TYPE_TEXT]},
-			{"id": ContentRole.TYPE_IMAGE, "label": COLUMN_NAMES[ContentRole.TYPE_IMAGE]},
-		])
-		type_switch.select(column["type"])
-		type_switch.selected.connect(func(content_type): _set_member_type(column, content_type))
-		row.add_child(type_switch)
+		if _is_name_column(i):
+			# Always a text - in place of the switch, what it is instead.
+			var name_label := Label.new()
+			name_label.text = NAME_COLUMN_LABEL
+			name_label.custom_minimum_size = Vector2(MEMBER_TYPE_WIDTH, MEMBER_ROW_HEIGHT)
+			name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			name_label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
+			row.add_child(name_label)
+		else:
+			var type_switch := SegmentedControl.new()
+			type_switch.custom_minimum_size = Vector2(MEMBER_TYPE_WIDTH, 0)
+			# Text first: setup() starts on its first option without announcing
+			# it, and a picture member is then one explicit select() away.
+			type_switch.setup([
+				{"id": ContentRole.TYPE_TEXT, "label": COLUMN_NAMES[ContentRole.TYPE_TEXT]},
+				{"id": ContentRole.TYPE_IMAGE, "label": COLUMN_NAMES[ContentRole.TYPE_IMAGE]},
+			])
+			type_switch.select(column["type"])
+			type_switch.selected.connect(func(content_type): _set_member_type(column, content_type))
+			row.add_child(type_switch)
 
 		for direction in [-1, 1]:
 			var move_button := Button.new()
 			move_button.text = "▲" if direction < 0 else "▼"
 			move_button.tooltip_text = "Nach oben" if direction < 0 else "Nach unten"
 			move_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
-			move_button.disabled = i + direction < 0 or i + direction >= _columns.size()
+			move_button.disabled = i + direction < 0 or i + direction >= _columns.size() \
+					or _is_name_column(i) or _is_name_column(i + direction)
 			move_button.pressed.connect(func(): _move_member(column, direction))
 			row.add_child(move_button)
 
@@ -544,12 +606,19 @@ func _rebuild_members() -> void:
 		remove_button.text = "✕"
 		remove_button.tooltip_text = "Mitglied entfernen"
 		remove_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
-		remove_button.disabled = _columns.size() <= MemoryRules.MIN_GROUP_SIZE
+		remove_button.disabled = _columns.size() <= _min_columns() or _is_name_column(i)
 		remove_button.pressed.connect(func(): _remove_member(column))
 		row.add_child(remove_button)
 		_members_box.add_child(row)
 
-	_add_member_button.disabled = _columns.size() >= MAX_COLUMNS
+	_add_member_button.disabled = _columns.size() >= _max_columns()
+	# Without the name there would be more card members than allowed.
+	_name_check.disabled = _first_is_name and _columns.size() > MAX_COLUMNS
+	for row in _groups_box.get_children():
+		for i in range(mini(_columns.size(), row.get_child_count())):
+			var field := row.get_child(i) as LineEdit
+			if field != null:
+				field.placeholder_text = _cell_placeholder(i)
 	_rebuild_header()
 	_update_save_enabled()
 
@@ -563,7 +632,7 @@ func _rebuild_header() -> void:
 		# is there ("Bild"/"Text"), a long name is cut off with an ellipsis.
 		var given: String = str(_columns[i]["name"]).strip_edges()
 		var label := Label.new()
-		label.text = given if given != "" else COLUMN_NAMES[_columns[i]["type"]]
+		label.text = given if given != "" else (NAME_COLUMN_LABEL if _is_name_column(i) else COLUMN_NAMES[_columns[i]["type"]])
 		label.tooltip_text = _column_label(i)
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -578,7 +647,13 @@ func _rebuild_header() -> void:
 ## The name given to the member; while it has none, its number.
 func _column_label(index: int) -> String:
 	var given: String = str(_columns[index]["name"]).strip_edges()
-	return given if given != "" else MEMBER_PLACEHOLDER_FORMAT % (index + 1)
+	if given != "":
+		return given
+	return NAME_COLUMN_LABEL if _is_name_column(index) else MEMBER_PLACEHOLDER_FORMAT % (index + 1)
+
+## What an empty text cell of the column at `index` shows.
+func _cell_placeholder(index: int) -> String:
+	return NAME_COLUMN_LABEL if _is_name_column(index) else "Text"
 
 # ---------------------------------------------------------------------------
 # Groups
@@ -635,7 +710,7 @@ func _make_cell(column: Dictionary) -> Control:
 		_set_cell_picture(holder, {})
 	else:
 		var field := LineEdit.new()
-		field.placeholder_text = "Text"
+		field.placeholder_text = _cell_placeholder(_columns.find(column))
 		field.text_changed.connect(func(_new_text: String): _update_save_enabled())
 		field.gui_input.connect(func(event: InputEvent): _on_field_input(field, event))
 		field.text_submitted.connect(func(_text: String): _on_field_submitted(field))
@@ -762,7 +837,7 @@ func _content_of(set: ContentSet) -> Array:
 				member = str(set.images.get(member, {}).get("data", ""))
 			values.append(member)
 		groups.append(values)
-	return [set.name, roles, groups]
+	return [set.name, set.first_role_is_group_name, roles, groups]
 
 ## The set as the form describes it: every group with at least one entry,
 ## unfinished ones included (those are kept, but not played - see
@@ -794,7 +869,8 @@ func _build_set() -> Dictionary:
 				if text_value == "":
 					continue
 				members[column["id"]] = text_value
-				if group_name == "":
+				# The name member names the group; without one, its first text.
+				if _is_name_column(i) or (not _first_is_name and group_name == ""):
 					group_name = text_value
 			filled += 1
 		if filled == 0:
@@ -815,7 +891,9 @@ func _build_set() -> Dictionary:
 		# An unnamed member stays unnamed in the set - the placeholder is
 		# not a name.
 		roles.append(ContentRole.new(_columns[i]["id"], _columns[i]["type"], str(_columns[i]["name"]).strip_edges()))
-	return {"set": ContentSet.new(_id_for(set_name), set_name, roles, groups, images)}
+	var set := ContentSet.new(_id_for(set_name), set_name, roles, groups, images)
+	set.first_role_is_group_name = _first_is_name
+	return {"set": set}
 
 ## An edited set keeps its id (and so replaces itself, here and on the
 ## server); a new one gets a fresh id that no listed set has yet.

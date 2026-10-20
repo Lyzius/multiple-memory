@@ -150,10 +150,7 @@ func _update_lobby_options(data: Dictionary) -> void:
 		# A set that is on the server too is listed once, as the server's.
 		if not set.is_playable() or server_ids.has(set.id):
 			continue
-		var role_ids: Array = []
-		for role in set.roles:
-			role_ids.append(role.id)
-		_host_choices.append({"id": set.id, "name": set.name, "role_ids": role_ids, "groups": groups_of(set), "custom_set": set.to_dict()})
+		_host_choices.append({"id": set.id, "name": set.name, "role_ids": set.card_role_ids(), "groups": groups_of(set), "custom_set": set.to_dict()})
 
 	_set_option.clear()
 	for i in range(_host_choices.size()):
@@ -243,7 +240,7 @@ func _load_set_choices() -> Array:
 	for set in ContentLibrary.load_local():
 		if not set.is_playable() or server_ids.has(set.id):
 			continue
-		choices.append({"name": set.name, "set": set, "server_id": "", "groups": groups_of(set), "group_size": set.roles.size()})
+		choices.append({"name": set.name, "set": set, "server_id": "", "groups": groups_of(set), "group_size": set.card_roles().size()})
 	return choices
 
 ## Keeps whatever was selected selected, as far as it is still there.
@@ -289,7 +286,4 @@ func _local_config() -> Dictionary:
 		_server_sets[choice["server_id"]] = fetched
 		choice["set"] = fetched
 	var set: ContentSet = choice["set"]
-	var role_ids: Array = []
-	for role in set.roles:
-		role_ids.append(role.id)
-	return {"content_set": set.to_dict(), "active_role_ids": role_ids, "group_selection": _local_group_box.group_selection()}
+	return {"content_set": set.to_dict(), "active_role_ids": set.card_role_ids(), "group_selection": _local_group_box.group_selection()}

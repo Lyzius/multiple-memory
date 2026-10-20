@@ -100,6 +100,11 @@ ContentSet          -- z. B. "Tiere", vom Host in der Lobby wählbar
          └── members: Dictionary    -- role_id -> content_ref, ein Wert pro Rolle
 ```
 
+Mit `first_role_is_group_name` (im Set-Editor: "Erstes Mitglied ist der
+Gruppenname") ist die erste Rolle kein Kärtchen, sondern der Name jeder
+Gruppe - immer ein Text. Gespielt werden nur die übrigen Rollen
+(`ContentSet.card_roles()`); eine Gruppe ohne Namen ist trotzdem spielbar.
+
 Der Host wählt in der Lobby:
 
 1. ein `ContentSet`,

@@ -19,12 +19,14 @@ static func list_sets(tree: SceneTree, server_url: String) -> Array:
 		for set_data in reply["sets"]:
 			var groups = set_data.get("playable_groups", [])
 			var roles = set_data.get("roles", [])
+			# A role that names the groups is no card.
+			var name_roles: int = 1 if set_data.get("first_role_is_group_name", false) == true else 0
 			sets.append({
 				"id": str(set_data.get("id", "")),
 				"name": str(set_data.get("name", "")),
 				"playable": bool(set_data.get("playable", true)),
 				"groups": groups if typeof(groups) == TYPE_ARRAY else [],
-				"group_size": roles.size() if typeof(roles) == TYPE_ARRAY else 0,
+				"group_size": roles.size() - name_roles if typeof(roles) == TYPE_ARRAY else 0,
 			})
 	return sets
 
