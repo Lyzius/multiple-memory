@@ -92,8 +92,8 @@ func _fill_form() -> void:
 		var picture := Image.create_empty(400, 300, false, Image.FORMAT_RGB8)
 		picture.fill(Color(0.3 + 0.4 * i, 0.5, 0.7))
 		picture.save_png(PICTURE_PATH)
-		editor._set_cell_picture_from_file(rows[i].get_child(0), PICTURE_PATH)
-		_type(rows[i].get_child(1), texts[i])
+		editor._set_cell_picture_from_file(rows[i].get_child(1), PICTURE_PATH)
+		_type(rows[i].get_child(0), texts[i])
 
 func _run() -> bool:
 	_clean_up()
@@ -124,13 +124,15 @@ func _run() -> bool:
 	if editor._picker.get_item_text(editor._picker.selected) != "Neues Set":
 		return _fail("while creating a set the picker must read 'Neues Set'")
 
-	# --- The first member as the groups' name instead of a card ---
-	editor._name_check.button_pressed = true
-	if editor._columns.size() != 3 or editor._columns[0]["type"] != ContentRole.TYPE_TEXT:
-		return _fail("a first picture member must stay a card, with a new text member in front of it for the name")
+	# --- The top member: the groups' name or a text card, never a picture ---
+	if editor._columns[0]["type"] != ContentRole.TYPE_TEXT or editor._columns[1]["type"] != ContentRole.TYPE_IMAGE:
+		return _fail("a new set must start with a text on top and a picture below it")
+	(editor._members_box.get_child(0).get_child(1) as SegmentedControl).select(SetEditorView.TOP_NAME)
+	if editor._columns.size() != 3:
+		return _fail("naming the groups must add a card member, so a group still has two cards")
 	var named_row: Node = editor._groups_box.get_child(0)
 	if named_row.get_child_count() != 4:
-		return _fail("every group must get a cell for the name member")
+		return _fail("every group must get a cell for the added member")
 	_type(editor._name_edit, TEST_SET_NAME)
 	_type(named_row.get_child(0), "Mikroskop")
 	var named_picture := Image.create_empty(400, 300, false, Image.FORMAT_RGB8)
@@ -144,11 +146,18 @@ func _run() -> bool:
 	var named_game: Dictionary = MemoryRules.start_game(named_set, named_set.card_role_ids(), {"mode": "all"}, [1, 2], {}, 1)
 	if not named_game.has("state") or named_game["state"].cards.size() != 2:
 		return _fail("the name member must not be dealt as a card")
-	editor._name_check.button_pressed = false
-	if editor._build_set()["set"].first_role_is_group_name or editor._columns.size() != 3:
-		return _fail("switched off, the name member must be a card member like any other again")
+	# Duplicating a member: a copy right below it, entries included.
+	(editor._members_box.get_child(1).get_child(4) as Button).pressed.emit()
+	if editor._columns.size() != 4 or editor._columns[2]["type"] != ContentRole.TYPE_IMAGE \
+			or editor._picture_button(named_row.get_child(2)).icon == null or (named_row.get_child(3) as LineEdit).text != "Vergrößerung":
+		return _fail("duplicating a member must add a copy right below it, with what the groups entered")
+	(editor._members_box.get_child(0).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
+	if editor._build_set()["set"].first_role_is_group_name or editor._columns.size() != 4:
+		return _fail("switched to 'Text', the top member must be a card member like any other again")
+	if not (editor._members_box.get_child(1).get_child(2) as Button).disabled or not (editor._members_box.get_child(0).get_child(3) as Button).disabled:
+		return _fail("no picture may move up to the top")
 	editor._start_new_set()
-	if editor._name_check.button_pressed or editor._columns.size() != 2:
+	if editor._columns.size() != 2 or editor._first_is_name:
 		return _fail("a new set must start without a name member")
 
 	# --- The example is one of the server's sets, like any other there ---
@@ -157,8 +166,8 @@ func _run() -> bool:
 		return _fail("the example set must be listed among the server's sets")
 	_pick(example_item)
 	if not await _wait_until(func(): return editor._groups_box.get_child_count() == example.groups.size() \
-			and editor._picture_button(editor._groups_box.get_child(0).get_child(0)).icon != null):
-		return _fail("opening the example set must show its groups with their pictures")
+			and editor._picture_button(editor._groups_box.get_child(0).get_child(1)).icon != null):
+		return _fail("opening the example set must show its groups with their pictures, below the text on top")
 	if editor._delete_button.disabled:
 		return _fail("the example set must be deletable like any other")
 	# Nothing changed yet, nothing to save: the button is greyed out until
@@ -252,18 +261,18 @@ func _run() -> bool:
 	_open_editor()
 	_pick(local_item)
 	var first_row: Control = editor._groups_box.get_child(0)
-	if editor._groups_box.get_child_count() != 2 or editor._picture_button(first_row.get_child(0)).icon == null:
+	if editor._groups_box.get_child_count() != 2 or editor._picture_button(first_row.get_child(1)).icon == null:
 		return _fail("reopening a saved set must show its groups with their pictures")
 
 	# Unfinished groups don't block saving: they are stored along with
 	# the rest, just not played.
-	var kept_picture: Dictionary = first_row.get_child(0).get_meta("picture")
-	editor._set_cell_picture(first_row.get_child(0), {})
+	var kept_picture: Dictionary = first_row.get_child(1).get_meta("picture")
+	editor._set_cell_picture(first_row.get_child(1), {})
 	if editor._save_button.disabled:
 		return _fail("one complete group must be enough to save, whatever the other rows look like")
 	var second_row: Control = editor._groups_box.get_child(1)
-	var second_picture: Dictionary = second_row.get_child(0).get_meta("picture")
-	editor._set_cell_picture(second_row.get_child(0), {})
+	var second_picture: Dictionary = second_row.get_child(1).get_meta("picture")
+	editor._set_cell_picture(second_row.get_child(1), {})
 	if editor._save_button.disabled or editor._status_label.text != "":
 		return _fail("unfinished groups must not block 'Speichern'")
 	var draft: Dictionary = editor._build_set()
@@ -271,22 +280,22 @@ func _run() -> bool:
 		return _fail("unfinished groups must be kept in the set, without being playable")
 	if ContentLoader.validate(draft["set"].to_dict()) != "" or draft["set"].groups[0].members.values() != ["Test"]:
 		return _fail("an unfinished group must be stored with the entries it has")
-	editor._set_cell_picture(second_row.get_child(0), second_picture)
+	editor._set_cell_picture(second_row.get_child(1), second_picture)
 
 	# --- Row layout: compact while empty, a chosen picture makes the row
 	# taller without stretching what stands next to it ---
 	await process_frame
 	await process_frame
-	var text_field: LineEdit = first_row.get_child(1)
+	var text_field: LineEdit = first_row.get_child(0)
 	var compact_height: float = first_row.size.y
 	if absf(compact_height - text_field.size.y) > 2.0:
 		return _fail("a row without a picture must be no taller than its text field (%.0f vs %.0f)" % [compact_height, text_field.size.y])
-	var empty_button: Button = editor._picture_button(first_row.get_child(0))
+	var empty_button: Button = editor._picture_button(first_row.get_child(1))
 	if absf(empty_button.size.x - SetEditorView.PICTURE_SIZE) > 0.5:
 		return _fail("an empty picture button must be as wide as one with a picture, is %s" % empty_button.size)
-	if (editor._header_row.get_child(0) as Label).text != "Bild" or (editor._header_row.get_child(1) as Label).text != "Text":
-		return _fail("unnamed members must be headed 'Bild' / 'Text'")
-	editor._set_cell_picture(first_row.get_child(0), kept_picture)
+	if (editor._header_row.get_child(0) as Label).text != "Text" or (editor._header_row.get_child(1) as Label).text != "Bild":
+		return _fail("unnamed members must be headed 'Text' / 'Bild'")
+	editor._set_cell_picture(first_row.get_child(1), kept_picture)
 	if not editor._save_button.disabled:
 		return _fail("with the picture back the set is as it was saved: 'Speichern' must be greyed out")
 	await process_frame
@@ -310,10 +319,10 @@ func _run() -> bool:
 
 	# --- Members: named per set, each a picture or a text, any number ---
 	var members: VBoxContainer = editor._members_box
-	if members.get_child_count() != 2 or not (members.get_child(0).get_child(4) as Button).disabled:
+	if members.get_child_count() != 2 or not (members.get_child(0).get_child(5) as Button).disabled:
 		return _fail("a pairs set must have two members, neither of them removable")
 	editor._add_member_button.pressed.emit()
-	if members.get_child_count() != 3 or (members.get_child(0).get_child(4) as Button).disabled:
+	if members.get_child_count() != 3 or (members.get_child(1).get_child(5) as Button).disabled:
 		return _fail("adding a member must add its line and make members removable")
 	for row in editor._groups_box.get_children():
 		if row.get_child_count() != 4 or not row.get_child(2) is LineEdit:
@@ -357,11 +366,11 @@ func _run() -> bool:
 
 	# Switching members to text empties their cells; the set can still
 	# be saved as it is.
-	(editor._members_box.get_child(0).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
+	(editor._members_box.get_child(1).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
 	(editor._members_box.get_child(2).get_child(1) as SegmentedControl).select(ContentRole.TYPE_TEXT)
 	if editor._save_button.disabled or editor._status_label.text != "":
 		return _fail("groups missing entries must not block 'Speichern'")
-	for i in [0, 2]:
+	for i in [1, 2]:
 		_type(editor._groups_box.get_child(0).get_child(i), "nur Text")
 	if editor._save_button.disabled:
 		return _fail("which kinds of members a set has must not matter for saving")
@@ -403,7 +412,7 @@ func _run() -> bool:
 	if not (editor._members_box.get_child(0).get_child(2) as Button).disabled or not (editor._members_box.get_child(2).get_child(3) as Button).disabled:
 		return _fail("the first member can't move up, the last one can't move down")
 
-	(editor._members_box.get_child(1).get_child(4) as Button).pressed.emit()
+	(editor._members_box.get_child(1).get_child(5) as Button).pressed.emit()
 	if editor._columns.size() != 2 or editor._groups_box.get_child(0).get_child_count() != 3:
 		return _fail("removing a member must remove its cell from every group")
 
@@ -472,7 +481,7 @@ func _run() -> bool:
 	# Picking a server set fetches it in full, pictures included.
 	_pick(server_item)
 	if not await _wait_until(func(): return editor._groups_box.get_child_count() == 2 \
-			and editor._picture_button(editor._groups_box.get_child(1).get_child(0)).icon != null):
+			and editor._picture_button(editor._groups_box.get_child(1).get_child(1)).icon != null):
 		return _fail("picking a server set must load its groups with their pictures (status: '%s')" % editor._status_label.text)
 
 	# --- "Lokal" again takes the set off the server, and only that ---
