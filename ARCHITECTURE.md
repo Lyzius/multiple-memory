@@ -353,8 +353,8 @@ danach nur noch die kurze Bild-ID (`content_ref`). Welche Bilder ein Set
 hat, ist kein Geheimnis - nur wo sie liegen, und das filtert weiterhin
 `MultipleMemoryStateFilter`. Damit so eine Nachricht durchpasst, stellen
 Client (`NetworkClient`) und Server ihre WebSocket-Puffer auf
-`NetworkProtocol.MAX_MESSAGE_BYTES` (1 MiB); `ContentLoader` begrenzt die
-Bilder eines Sets auf zusammen 512 KiB. Der Katalog für den Editor
+`NetworkProtocol.MAX_MESSAGE_BYTES` (3 MiB); `ContentLoader` begrenzt die
+Bilder eines Sets auf zusammen 1,5 MiB (rund 70 Fotos). Der Katalog für den Editor
 (`list_content_sets`) kommt ohne Bilder, ein einzelnes Set holt
 `get_content_set` vollständig.
 
