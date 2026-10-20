@@ -36,8 +36,9 @@ var set_editor: SetEditorView
 
 # --- Waiting room ---
 var _available_sets: Array = []
-## Parallel to _set_option's items: {"id", "name", "role_ids", "groups"
-## ([{"id", "name"}], the playable ones), "custom_set"} - custom_set is
+## Parallel to _set_option's items: {"id", "name", "role_ids", "members"
+## ([{"id", "name"}], the card roles), "groups" ([{"id", "name"}], the
+## playable ones), "custom_set"} - custom_set is
 ## the full set for one of this device's private sets, {} for a public one.
 var _host_choices: Array = []
 var _private_selected: bool = false
@@ -49,7 +50,7 @@ var _group_box: GroupSelectionBox
 var _local_set_option: OptionButton
 var _local_group_box: GroupSelectionBox
 ## Parallel to _local_set_option's items: {"name", "set" (ContentSet or
-## null), "server_id", "groups", "group_size"}. A server set has no "set"
+## null), "server_id", "members", "groups", "group_size"}. A server set has no "set"
 ## until it was fetched once.
 var _local_choices: Array = []
 ## Server sets fetched in full so far: id -> ContentSet.
@@ -84,6 +85,13 @@ func show_set_editor() -> void:
 static func groups_of(set: ContentSet) -> Array:
 	return MultipleMemoryRoom.groups_meta(set)
 
+## A set's members that are cards, as GroupSelectionBox takes them.
+static func members_of(set: ContentSet) -> Array:
+	var members: Array = []
+	for role in set.card_roles():
+		members.append({"id": role.id, "name": role.label})
+	return members
+
 # ---------------------------------------------------------------------------
 # Waiting room: the host picks the set and which of its groups are played;
 # a guest sees the host's current choice, live.
@@ -113,6 +121,7 @@ func _build_lobby_options(options_box: VBoxContainer, host: bool) -> void:
 		_group_box = GroupSelectionBox.new()
 		_group_box.picker.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
 		_group_box.choose_button.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
+		_group_box.members_button.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
 		_group_box.changed.connect(_send_config)
 		options_box.add_child(_group_box)
 	else:
@@ -143,14 +152,16 @@ func _update_lobby_options(data: Dictionary) -> void:
 		if int(set_meta.get("group_count", 1)) == 0:
 			continue
 		var role_ids: Array = []
+		var members: Array = []
 		for role in set_meta["roles"]:
 			role_ids.append(role["id"])
-		_host_choices.append({"id": str(set_meta["id"]), "name": str(set_meta["name"]), "role_ids": role_ids, "groups": set_meta.get("groups", []), "custom_set": {}})
+			members.append({"id": role["id"], "name": str(role.get("label", ""))})
+		_host_choices.append({"id": str(set_meta["id"]), "name": str(set_meta["name"]), "role_ids": role_ids, "members": members, "groups": set_meta.get("groups", []), "custom_set": {}})
 	for set in ContentLibrary.load_local():
 		# A set that is on the server too is listed once, as the server's.
 		if not set.is_playable() or server_ids.has(set.id):
 			continue
-		_host_choices.append({"id": set.id, "name": set.name, "role_ids": set.card_role_ids(), "groups": groups_of(set), "custom_set": set.to_dict()})
+		_host_choices.append({"id": set.id, "name": set.name, "role_ids": set.card_role_ids(), "members": members_of(set), "groups": groups_of(set), "custom_set": set.to_dict()})
 
 	_set_option.clear()
 	for i in range(_host_choices.size()):
@@ -159,7 +170,9 @@ func _update_lobby_options(data: Dictionary) -> void:
 		# public set that happens to share its id comes first in the list.
 		if _host_choices[i]["id"] == selected_set_id and _host_choices[i]["custom_set"].is_empty() != _private_selected:
 			_set_option.select(i)
+			_group_box.set_members(_host_choices[i]["members"])
 			_group_box.set_groups(_host_choices[i]["groups"], _host_choices[i]["role_ids"].size())
+			_group_box.apply_active_roles(config.get("active_role_ids", []))
 			_group_box.apply_selection(selection)
 
 ## How many groups the host's choice comes to, for a guest to read - 0 if
@@ -183,16 +196,17 @@ func _played_group_count(set_id: String, selection: Dictionary) -> int:
 func _on_set_selected(index: int) -> void:
 	var choice: Dictionary = _host_choices[index]
 	_private_selected = not choice["custom_set"].is_empty()
+	_group_box.set_members(choice["members"])
 	_group_box.set_groups(choice["groups"], choice["role_ids"].size())
 	_send_config()
 
-## Every role of the chosen set takes part, with as many of its groups as
-## chosen - the same configuration the local setup starts with.
+## The chosen members of the chosen set take part, with as many of its
+## groups as chosen - the same configuration the local setup starts with.
 func _send_config() -> void:
 	if _set_option.selected < 0 or _set_option.selected >= _host_choices.size():
 		return
 	var choice: Dictionary = _host_choices[_set_option.selected]
-	var config := {"content_set_id": choice["id"], "active_role_ids": choice["role_ids"], "group_selection": _group_box.group_selection()}
+	var config := {"content_set_id": choice["id"], "active_role_ids": _group_box.active_role_ids(), "group_selection": _group_box.group_selection()}
 	if not choice["custom_set"].is_empty():
 		config["content_set"] = choice["custom_set"]
 	send_lobby_config(config)
@@ -236,11 +250,11 @@ func _load_set_choices() -> Array:
 		server_ids[set_meta["id"]] = true
 		if not set_meta["playable"]:
 			continue
-		choices.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"], "groups": set_meta["groups"], "group_size": set_meta["group_size"]})
+		choices.append({"name": set_meta["name"], "set": _server_sets.get(set_meta["id"]), "server_id": set_meta["id"], "members": set_meta["members"], "groups": set_meta["groups"], "group_size": set_meta["group_size"]})
 	for set in ContentLibrary.load_local():
 		if not set.is_playable() or server_ids.has(set.id):
 			continue
-		choices.append({"name": set.name, "set": set, "server_id": "", "groups": groups_of(set), "group_size": set.card_roles().size()})
+		choices.append({"name": set.name, "set": set, "server_id": "", "members": members_of(set), "groups": groups_of(set), "group_size": set.card_roles().size()})
 	return choices
 
 ## Keeps whatever was selected selected, as far as it is still there.
@@ -258,14 +272,18 @@ func _set_local_choices(choices: Array) -> void:
 	local_setup.start_button.disabled = choices.is_empty()
 	_update_local_group_box()
 
-## Which groups there are to choose from depends on the chosen set.
+## Which members and groups there are to choose from depends on the
+## chosen set.
 func _update_local_group_box(_index: int = 0) -> void:
+	var members: Array = []
 	var groups: Array = []
 	var group_size := 0
 	if _local_set_option.selected >= 0 and _local_set_option.selected < _local_choices.size():
 		var choice: Dictionary = _local_choices[_local_set_option.selected]
+		members = choice.get("members", [])
 		groups = choice.get("groups", [])
 		group_size = int(choice.get("group_size", 0))
+	_local_group_box.set_members(members)
 	_local_group_box.set_groups(groups, group_size)
 
 ## The chosen set comes along in full - a server set is listed by name
@@ -273,6 +291,9 @@ func _update_local_group_box(_index: int = 0) -> void:
 func _local_config() -> Dictionary:
 	if _local_choices.is_empty():
 		return {}
+	# The members and groups offered must be the chosen set's, however it
+	# was chosen; for the set they already belong to this changes nothing.
+	_update_local_group_box()
 	var choice: Dictionary = _local_choices[_local_set_option.selected]
 	if choice["set"] == null:
 		local_setup.start_button.disabled = true
@@ -286,4 +307,4 @@ func _local_config() -> Dictionary:
 		_server_sets[choice["server_id"]] = fetched
 		choice["set"] = fetched
 	var set: ContentSet = choice["set"]
-	return {"content_set": set.to_dict(), "active_role_ids": set.card_role_ids(), "group_selection": _local_group_box.group_selection()}
+	return {"content_set": set.to_dict(), "active_role_ids": _local_group_box.active_role_ids(), "group_selection": _local_group_box.group_selection()}

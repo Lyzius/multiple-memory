@@ -91,6 +91,39 @@ func _run() -> bool:
 	if result.has("error") or result["state"].cards.size() != 54:
 		return _fail("'Alle' with 10 groups left out must deal the other 18 (error '%s')" % result.get("error", ""))
 
+	# --- Members: some of them can be left out, at least two stay ---
+	var members: Array = [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}]
+	box.set_members(members)
+	if box.active_role_ids() != ["a", "b", "c"] or box.members_button.disabled:
+		return _fail("a set with three members must start with all of them, and offer to choose")
+	box.members_button.pressed.emit()
+	var members_dialog := GroupExclusionDialog.open_dialog
+	if members_dialog == null:
+		return _fail("'Mitglieder auswählen' must open the list of members")
+	members_dialog.set_included("b", false)
+	members_dialog.set_included("c", false)
+	if not members_dialog._apply_button.disabled:
+		return _fail("a group needs two cards: one member alone must not be applicable")
+	members_dialog.set_included("c", true)
+	members_dialog.apply()
+	if changes[0] != 2 or box.active_role_ids() != ["a", "c"]:
+		return _fail("leaving a member out must report one change and keep the others, got %s" % [box.active_role_ids()])
+	if not box.members_button.text.contains("2 von 3") or not _item_texts(box.picker).has("Alle 18 (36 Karten)"):
+		return _fail("button and card counts must follow the members, got '%s' / %s" % [box.members_button.text, _item_texts(box.picker)])
+	result = MemoryRules.start_game(set, box.active_role_ids(), box.group_selection(), [1, 2], {1: "A", 2: "B"}, 7)
+	if result.has("error") or result["state"].group_size != 2 or result["state"].cards.size() != 24:
+		return _fail("12 groups of the 2 chosen members must deal 24 cards (error '%s')" % result.get("error", ""))
+	for card in result["state"].cards:
+		if card.content_ref.begins_with("b"):
+			return _fail("a member that was left out must not be dealt")
+	mirror.set_members(members)
+	mirror.apply_active_roles(box.active_role_ids())
+	if mirror.active_role_ids() != ["a", "c"]:
+		return _fail("the members a room is configured with must be shown again")
+	box.set_members([{"id": "x", "name": ""}, {"id": "y", "name": ""}])
+	if not box.members_button.disabled or box.active_role_ids() != ["x", "y"]:
+		return _fail("another set starts with all members; with only two there is nothing to choose")
+
 	# A different set starts without anything left out.
 	box.set_groups([{"id": "x", "name": "X"}, {"id": "y", "name": "Y"}], 2)
 	if box.remaining_count() != 2 or box.group_selection() != {"mode": MemoryRules.MODE_ALL}:

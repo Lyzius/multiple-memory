@@ -1,7 +1,8 @@
-## Which of a set's groups take part: a list with a tick per group, in
-## front of everything else. Ticked = takes part. "Übernehmen" reports
-## the groups left out (applied); "Abbrechen" or Escape changes nothing.
-## At least one group has to stay.
+## Which of a set's groups - or of its members - take part: a list with
+## a tick per entry, in front of everything else. Ticked = takes part.
+## "Übernehmen" reports the entries left out (applied); "Abbrechen" or
+## Escape changes nothing. At least min_included entries have to stay
+## (one group; two members, as a group needs two cards).
 ##
 ## Usage:
 ##   var dialog := GroupExclusionDialog.open(anchor, groups, excluded_ids)
@@ -28,13 +29,16 @@ static var open_dialog: GroupExclusionDialog
 
 var _boxes: Dictionary = {}  # group id -> CheckBox
 var _apply_button: Button
+var _min_included := 1
 
 ## groups: [{"id": String, "name": String}], in the set's order.
-static func open(anchor: Node, groups: Array, excluded: Array) -> GroupExclusionDialog:
+## title, unnamed_format: for a list of something else than groups.
+static func open(anchor: Node, groups: Array, excluded: Array, title: String = TITLE, min_included: int = 1, unnamed_format: String = UNNAMED_FORMAT) -> GroupExclusionDialog:
 	if is_instance_valid(open_dialog):
 		open_dialog.cancel()
 	var dialog := GroupExclusionDialog.new()
-	dialog._build(groups, excluded)
+	dialog._min_included = min_included
+	dialog._build(groups, excluded, title, unnamed_format)
 	anchor.get_window().add_child(dialog)
 	open_dialog = dialog
 	return dialog
@@ -65,7 +69,7 @@ func _close() -> void:
 	visible = false
 	queue_free()
 
-func _build(groups: Array, excluded: Array) -> void:
+func _build(groups: Array, excluded: Array, title_text: String, unnamed_format: String) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# Swallows every click next to the dialog.
@@ -95,7 +99,7 @@ func _build(groups: Array, excluded: Array) -> void:
 	box.add_child(content)
 
 	var title := Label.new()
-	title.text = TITLE
+	title.text = title_text
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(title)
 
@@ -110,7 +114,7 @@ func _build(groups: Array, excluded: Array) -> void:
 		var group: Dictionary = groups[i]
 		var check := CheckBox.new()
 		var group_name: String = str(group.get("name", ""))
-		check.text = group_name if group_name != "" else UNNAMED_FORMAT % (i + 1)
+		check.text = group_name if group_name != "" else unnamed_format % (i + 1)
 		check.button_pressed = not excluded.has(group["id"])
 		check.toggled.connect(func(_on: bool): _update_apply_enabled())
 		list.add_child(check)
@@ -128,7 +132,7 @@ func _build(groups: Array, excluded: Array) -> void:
 	_update_apply_enabled()
 
 func _update_apply_enabled() -> void:
-	_apply_button.disabled = excluded_ids().size() >= _boxes.size()
+	_apply_button.disabled = _boxes.size() - excluded_ids().size() < _min_included
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
