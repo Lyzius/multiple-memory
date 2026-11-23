@@ -1,11 +1,11 @@
-## Regenerates assets/content/beispiel.json - the one set shipped with the
+## Regenerates addons/multiple_memory/assets/content/beispiel.json - the one set shipped with the
 ## project - with simple drawn shapes as its pictures, so the example needs
 ## no picture files from anywhere. Run after changing it:
 ##   godot --headless --path . --script res://tools/make_example_set.gd
 extends SceneTree
 
 const SIZE := 192
-const OUTPUT_DIR := "res://assets/content/"
+const OUTPUT_DIR := "res://addons/multiple_memory/assets/content/"
 const BACKGROUND := Color(0.96, 0.96, 0.94)
 
 func _initialize() -> void:

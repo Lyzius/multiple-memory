@@ -32,7 +32,7 @@ mit echten Bildern, die im Set mitreisen. Der Web-Build läuft unter
 ## Abhängigkeiten (Git-Submodule)
 
 Diese App ist der Rahmen mit eingesetztem Spiel - in der App selbst
-liegt nur, was die App entscheidet (`client/main.gd`: Server, Lokalmodus,
+liegt nur, was die App entscheidet (`client/main.gd`: der Server - Lokalmodus,
 "Beenden", die Set-Auswahl in Warteraum und lokalem Setup, der
 Set-Editor; `server/`: der Set-Katalog; die Content-Ablage). Alles andere
 kommt aus zwei Submodulen:
@@ -83,9 +83,9 @@ lassen.
 
 ## Eigene Content-Sets anlegen
 
-Siehe [assets/content/README.md](assets/content/README.md) - dafür muss
+Siehe [addons/multiple_memory/assets/content/README.md](addons/multiple_memory/assets/content/README.md) - dafür muss
 kein Code oder Godot-Editor berührt werden, nur eine neue `.json`-Datei in
-`assets/content/` angelegt werden.
+`addons/multiple_memory/assets/content/` angelegt werden.
 
 ## Starten des Clients
 

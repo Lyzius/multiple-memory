@@ -119,13 +119,13 @@ tatsächlichen `MemoryCard`-Instanzen.
 
 ## Content-Autorenformat (`addons/multiple_memory/content_loader.gd`)
 
-`ContentLoader.load_all()` liest jede `assets/content/*.json`-Datei ein und
+`ContentLoader.load_all()` liest jede `addons/multiple_memory/assets/content/*.json`-Datei ein und
 baut daraus `ContentSet`-Instanzen - die Datei-Struktur ist exakt
 `ContentSet.to_dict()`/`from_dict()`. Das ist bewusst die einzige
 "Content-Pipeline" für das MVP: feste, projektgebündelte Sets (wie in der
 Analysephase festgelegt), aber in einem Format, das ohne Code- oder
 Editor-Kenntnisse bearbeitet werden kann. Siehe
-[assets/content/README.md](assets/content/README.md) für die Anleitung.
+[addons/multiple_memory/assets/content/README.md](addons/multiple_memory/assets/content/README.md) für die Anleitung.
 Eine fehlerhafte Datei wird einzeln übersprungen (mit Warnung), nicht die
 ganze Content-Bibliothek verworfen.
 
@@ -210,7 +210,7 @@ Client ◀──{"type":"game_updated", "state", "events", "info"}── an alle
   Abstimmung, einzeln zurück zur Lobby, Abwesende - ist `GameRoom`s. Jede
   Partie ist unabhängig, Scores starten immer bei 0.
 * `server/memory_server.gd` (`MultipleMemoryServer`, erweitert `GameServer`)
-  \- der Set-Katalog (`list_content_sets`, `get_content_set`,
+  \- der Set-Katalog über `MemoryCatalogService` aus dem Spiel-Paket (`list_content_sets`, `get_content_set`,
   `save_content_set`, `delete_content_set`, siehe "Content-Sets: zwei
   Orte"); alles übrige ist `GameServer`. Bricht die Verbindung eines
   Spielers mitten in der Partie ab, behält er seinen Platz und kann
@@ -259,7 +259,9 @@ main.gd (GameApp) ──▶ GameLobby (Rahmen)              Startscreen + Warter
 ```
 
 **Startscreen/Warteraum.** Aussehen und Ablauf sind komplett der Rahmen.
-`client/main.gd` liefert nur die Memory-Set-Auswahl des Hosts im
+Die folgende Logik liegt seit der Sammel-App My Little Games in
+`addons/multiple_memory/app/multiple_memory_app.gd` (`MultipleMemoryApp`);
+`client/main.gd` erweitert sie nur um die Server-Adresse. Sie liefert nur die Memory-Set-Auswahl des Hosts im
 Warteraum (Gäste sehen sie nur) und "Sets bearbeiten" unter dem
 Startscreen; "Lokal" neben "Lobby erstellen" schaltet der Rahmen ein
 (`local_mode`). Das lokale Setup (`LocalSetupScreen`) verwendet dieselben
@@ -282,23 +284,23 @@ Farbe ist rein eine Client-Angelegenheit (nicht Teil von
 `MemoryPlayerState`/`MemoryGameState`) - nur Anzeigewert, geführt wie in
 `Room.player_colors` als Index in `GameColors.PLAYER_COLORS`.
 
-## Content-Sets: zwei Orte (`client/content_library.gd`)
+## Content-Sets: zwei Orte (`addons/multiple_memory/app/content_library.gd`)
 
 ```
 user://content/           "Lokal"    privat auf diesem Gerät
 user://server_content/    "Server"   auf dem Server, öffentlich für jede Lobby
 ```
 
-Fest eingebaute Sets gibt es nicht. `res://assets/content/` enthält nur das
+Fest eingebaute Sets gibt es nicht. `res://addons/multiple_memory/assets/content/` enthält nur das
 Beispiel-Set, und das kopiert ein Server beim ersten Start einmalig zu
 seinen Sets (`ContentLibrary.seed_examples()`, eine Markierungsdatei
 verhindert, dass ein gelöschtes Beispiel wiederkommt). Danach ist es dort
 ein Set wie jedes andere. Ein Gerät hat anfangs keine eigenen Sets: auch
-das lokale Spiel bietet die Sets des Servers an (`client/server_catalog.gd`
+das lokale Spiel bietet die Sets des Servers an (`addons/multiple_memory/app/server_catalog.gd`
 fragt die Liste ab und holt ein Set mit Bildern, sobald es gespielt wird),
 dazu die privaten des Geräts. Ohne Verbindung bleiben nur die privaten.
 
-`client/ui/set_editor_view.gd` (nur in der Windows-App erreichbar, über
+`addons/multiple_memory/ui/set_editor_view.gd` (nur in der Windows-App erreichbar, über
 "Sets bearbeiten" unten auf dem Startscreen - `add_connect_extra()`) legt Sets an und fragt pro Set, wohin;
 erfolgreiches Speichern führt direkt zurück zum Startscreen.
 Ein Set ist dort eine Tabelle - Spalten sind die Rollen (`ContentRole`,
