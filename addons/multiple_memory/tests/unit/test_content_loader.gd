@@ -150,3 +150,15 @@ func test_name_role_round_trips_and_must_be_a_text(t) -> void:
 	t.expect_true(not MemoryTestHelpers.animal_set_pairs().to_dict().has("first_role_is_group_name"), "sets without it must look as before")
 	data["roles"][0]["content_type"] = ContentRole.TYPE_IMAGE
 	t.expect_eq(ContentLoader.validate(data), "group_name_role_must_be_text", "a picture can't name a group")
+
+func test_difficulty_is_kept_optional_and_checked(t) -> void:
+	var data: Dictionary = JSON.parse_string(VALID_JSON)
+	var plain := ContentSet.from_dict(data)
+	t.expect_eq(plain.groups[0].difficulty, GroupDifficulty.NONE, "a group without a level has none")
+	t.expect_true(not plain.to_dict()["groups"][0].has("difficulty"), "and is stored as before")
+	data["groups"][0]["difficulty"] = 3.0
+	t.expect_eq(ContentLoader.validate(data), "", "a level is fine, also as JSON's float")
+	t.expect_eq(ContentSet.from_dict(ContentSet.from_dict(data).to_dict()).groups[0].difficulty, 3, "a level is kept")
+	for bad in [4, -1, 1.5, "schwer", null, []]:
+		data["groups"][0]["difficulty"] = bad
+		t.expect_eq(ContentLoader.validate(data), "invalid_group_difficulty", "%s is no level" % [bad])

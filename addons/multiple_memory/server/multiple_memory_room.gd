@@ -25,11 +25,15 @@ func _init(p_id: String, p_host_peer_id: int, catalog: ContentCatalog) -> void:
 			_apply_default_config(set)
 			break
 
-## A set's playable groups by id and name - what a host chooses from.
+## A set's playable groups by id, name and difficulty (if given) - what a
+## host chooses from.
 static func groups_meta(set: ContentSet) -> Array:
 	var groups: Array = []
 	for group in set.playable_groups():
-		groups.append({"id": group.id, "name": group.name})
+		var meta := {"id": group.id, "name": group.name}
+		if group.difficulty != GroupDifficulty.NONE:
+			meta["difficulty"] = group.difficulty
+		groups.append(meta)
 	return groups
 
 ## The set the next/current Partie is played with, or null.

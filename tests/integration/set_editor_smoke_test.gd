@@ -131,7 +131,7 @@ func _run() -> bool:
 	if editor._columns.size() != 3:
 		return _fail("naming the groups must add a card member, so a group still has two cards")
 	var named_row: Node = editor._groups_box.get_child(0)
-	if named_row.get_child_count() != 4:
+	if named_row.get_child_count() != 5:
 		return _fail("every group must get a cell for the added member")
 	var member_fields: Array = []
 	for member_row in editor._members_box.get_children():
@@ -372,7 +372,7 @@ func _run() -> bool:
 	if members.get_child_count() != 3 or (members.get_child(1).get_child(5) as Button).disabled:
 		return _fail("adding a member must add its line and make members removable")
 	for row in editor._groups_box.get_children():
-		if row.get_child_count() != 4 or not row.get_child(2) is LineEdit:
+		if row.get_child_count() != 5 or not row.get_child(2) is LineEdit:
 			return _fail("a new member must give every group a text cell for it")
 	var new_member: Control = members.get_child(2)
 	(new_member.get_child(0) as LineEdit).text = "Flagge"
@@ -460,7 +460,7 @@ func _run() -> bool:
 		return _fail("the first member can't move up, the last one can't move down")
 
 	(editor._members_box.get_child(1).get_child(5) as Button).pressed.emit()
-	if editor._columns.size() != 2 or editor._groups_box.get_child(0).get_child_count() != 3:
+	if editor._columns.size() != 2 or editor._groups_box.get_child(0).get_child_count() != 4:
 		return _fail("removing a member must remove its cell from every group")
 
 	# --- Duplicating: the form becomes a new, unsaved set under its own name ---
@@ -589,6 +589,7 @@ func _run() -> bool:
 		var entry := {}
 		for i in range(keys.size()):
 			entry[keys[i]] = (("nichts" if group_name == "Zwei" else "etwas") if i == image_column else "%s %d" % [group_name, i])
+		entry["Schwierigkeit"] = 1 if group_name == "Eins" else 3
 		answer_groups.append(entry)
 	if editor.fill_from_answer("Kein JSON hier") == "":
 		return _fail("an answer without JSON must be reported")
@@ -615,7 +616,14 @@ func _run() -> bool:
 	var known: Dictionary = editor._known_groups()
 	if known["complete"] != ["Eins 0"] or known["incomplete"].size() != 1 or known["incomplete"][0][0] != "Zwei 0":
 		return _fail("the chat must be told which groups are complete and which are not: %s" % known)
-	var completion := {}
+	# The level came along; a click goes on to the next, and it is saved.
+	if editor._difficulty_of(first_filled) != GroupDifficulty.EASY or editor._difficulty_of(second_filled) != GroupDifficulty.HARD:
+		return _fail("the answer's levels must be in the rows")
+	editor._difficulty_button(first_filled).pressed.emit()
+	editor._name_edit.text = "Stufen"
+	if editor._build_set()["set"].groups[0].difficulty != GroupDifficulty.MEDIUM:
+		return _fail("a click must raise the level, and the set must hold it")
+	var completion := {"Schwierigkeit": 1}
 	for i in range(keys.size()):
 		completion[keys[i]] = ("anders" if i == image_column else ("zwei 0" if i == 0 else "geändert"))
 	if editor.fill_from_answer(JSON.stringify({"gruppen": [completion]})) != "":
@@ -626,6 +634,9 @@ func _run() -> bool:
 		return _fail("the missing picture must be fetched for the group, status: '%s'" % editor._status_label.text)
 	if editor._status_label.text != "":
 		return _fail("when everything worked nothing is to be said, got '%s'" % editor._status_label.text)
+
+	if editor._difficulty_of(second_filled) != GroupDifficulty.HARD:
+		return _fail("a level given before must stay as it was")
 
 	# --- "Bildsuche abbrechen": nothing more comes, and it says what came ---
 	editor.image_fetcher = func(_term: String) -> Dictionary:

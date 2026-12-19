@@ -54,6 +54,8 @@ const PICTURE_SIZE := 80
 const EMPTY_PICTURE_HEIGHT := 31
 const EMPTY_PICTURE_TEXT := "+"
 const REMOVE_BUTTON_WIDTH := 32
+const DIFFICULTY_WIDTH := 52
+const DIFFICULTY_HEADING := "Stufe"
 ## Room around the copy glyph on a member's "duplizieren" button.
 const COPY_GLYPH_PADDING := 8
 ## Its bold strokes look as grey as the thin ✕ next to it at this share
@@ -549,7 +551,7 @@ func _load_entry(entry: Dictionary) -> void:
 		for role in set.roles:
 			var member: String = str(group.members.get(role.id, ""))
 			values.append(set.images.get(member, {}) if role.content_type == ContentRole.TYPE_IMAGE else member)
-		_add_group(values)
+		_add_group(values, group.difficulty)
 	# A set saved without any group opens like a new one: with empty rows
 	# to start filling in.
 	if set.groups.is_empty():
@@ -847,6 +849,12 @@ func _rebuild_header() -> void:
 		label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
 		_size_like_cell(label, _columns[i])
 		_header_row.add_child(label)
+	var level_label := Label.new()
+	level_label.text = DIFFICULTY_HEADING
+	level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	level_label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
+	level_label.custom_minimum_size = Vector2(DIFFICULTY_WIDTH, 0)
+	_header_row.add_child(level_label)
 	var corner := Control.new()
 	corner.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 	_header_row.add_child(corner)
@@ -859,10 +867,10 @@ func _cell_placeholder(index: int) -> String:
 # Groups
 # ---------------------------------------------------------------------------
 
-## A row is one cell per column, then a remove button. values: what each
-## cell starts with - a picture ({"format", "data"}) or a text, in column
-## order; missing entries start empty.
-func _add_group(values: Array = []) -> void:
+## A row is one cell per column, then the difficulty, then a remove button.
+## values: what each cell starts with - a picture ({"format", "data"}) or
+## a text, in column order; missing entries start empty.
+func _add_group(values: Array = [], difficulty: int = GroupDifficulty.NONE) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 	for i in range(_columns.size()):
@@ -873,6 +881,7 @@ func _add_group(values: Array = []) -> void:
 				_set_cell_picture(cell, values[i])
 			else:
 				(cell as LineEdit).text = values[i]
+	row.add_child(_make_difficulty_button(difficulty))
 	var remove_button := Button.new()
 	remove_button.text = "✕"
 	remove_button.tooltip_text = "Gruppe entfernen"
@@ -886,6 +895,35 @@ func _add_group(values: Array = []) -> void:
 	row.add_child(remove_button)
 	_groups_box.add_child(row)
 	_update_save_enabled()
+
+## A group's level as dots; every click goes on to the next one, after
+## "schwer" back to none.
+func _make_difficulty_button(difficulty: int) -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(DIFFICULTY_WIDTH, EMPTY_PICTURE_HEIGHT)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var dots := DifficultyDots.new()
+	dots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	button.add_child(dots)
+	button.pressed.connect(func():
+		_set_difficulty(button.get_parent(), (dots.level + 1) % GroupDifficulty.NAMES.size())
+		_update_save_enabled())
+	_show_difficulty(button, difficulty)
+	return button
+
+func _show_difficulty(button: Button, difficulty: int) -> void:
+	(button.get_child(0) as DifficultyDots).level = difficulty
+	button.tooltip_text = "Schwierigkeit: %s" % GroupDifficulty.NAMES[difficulty]
+
+## The row's difficulty button sits right before its remove button.
+func _difficulty_button(row: Node) -> Button:
+	return row.get_child(row.get_child_count() - 2)
+
+func _set_difficulty(row: Node, difficulty: int) -> void:
+	_show_difficulty(_difficulty_button(row), difficulty)
+
+func _difficulty_of(row: Node) -> int:
+	return (_difficulty_button(row).get_child(0) as DifficultyDots).level
 
 ## A picture cell is a button (its picture, {} while none is chosen, sits
 ## in its "picture" meta), a text cell a LineEdit. Both keep their own
@@ -1019,7 +1057,7 @@ func _update_save_enabled() -> void:
 	# a moment out of step with the members - the change in progress
 	# checks again once it is done.
 	for row in _groups_box.get_children():
-		if row.get_child_count() != _columns.size() + 1:
+		if row.get_child_count() != _columns.size() + 2:
 			return
 	var built := _build_set()
 	_save_button.disabled = built.has("error") or _is_as_saved(built["set"])
@@ -1050,6 +1088,7 @@ func _content_of(set: ContentSet) -> Array:
 			if role.content_type == ContentRole.TYPE_IMAGE:
 				member = str(set.images.get(member, {}).get("data", ""))
 			values.append(member)
+		values.append(group.difficulty)
 		groups.append(values)
 	return [set.name, set.first_role_is_group_name, roles, groups]
 
@@ -1092,7 +1131,7 @@ func _build_set() -> Dictionary:
 		for image_id in group_images:
 			images[image_id] = group_images[image_id]
 			images_size += str(group_images[image_id]["data"]).length()
-		groups.append(ContentGroup.new(group_id, group_name, members))
+		groups.append(ContentGroup.new(group_id, group_name, members, _difficulty_of(row)))
 	# Checked before the name: how many pictures fit should show while
 	# they are being added, named set or not.
 	if images_size > ContentLoader.MAX_SET_IMAGES_BASE64:
@@ -1243,7 +1282,8 @@ func _open_ai_dialog() -> void:
 ## What the chat is told about the groups there are, by the top member's
 ## text (rows without one can't be told apart and are left out):
 ## {"complete": [their names], "incomplete": [per column a text, or for a
-## picture member whether it has its picture]}.
+## picture member whether it has its picture; last the level]}. A group
+## without a level is incomplete too - so the chat can rate a whole set.
 func _known_groups() -> Dictionary:
 	var complete: Array = []
 	var incomplete: Array = []
@@ -1261,6 +1301,8 @@ func _known_groups() -> Dictionary:
 			else:
 				values.append(not (cell.get_meta("picture", {}) as Dictionary).is_empty())
 				is_complete = is_complete and values[i]
+		values.append(_difficulty_of(row))
+		is_complete = is_complete and values[-1] != GroupDifficulty.NONE
 		if is_complete:
 			complete.append(values[0])
 		else:
@@ -1286,7 +1328,9 @@ func fill_from_answer(answer: String) -> String:
 		if name_field != null and name_field.text.strip_edges() != "":
 			rows_by_name[name_field.text.strip_edges().to_lower()] = row
 	var pending: Array = []
-	for values in parsed["groups"]:
+	for group_index in range(parsed["groups"].size()):
+		var values: Array = parsed["groups"][group_index]
+		var difficulty: int = parsed["difficulties"][group_index]
 		var key: String = str(values[0]).to_lower()
 		var row: Node = rows_by_name.get(key)
 		if row == null:
@@ -1297,6 +1341,8 @@ func fill_from_answer(answer: String) -> String:
 			row = _groups_box.get_child(_groups_box.get_child_count() - 1)
 			if key != "":
 				rows_by_name[key] = row
+		if _difficulty_of(row) == GroupDifficulty.NONE:
+			_set_difficulty(row, difficulty)
 		for i in range(_columns.size()):
 			if values[i] == "":
 				continue

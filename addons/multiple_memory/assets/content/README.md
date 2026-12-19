@@ -46,6 +46,9 @@ Beim Start wird jede Datei geprüft; eine fehlerhafte Datei wird übersprungen
 * **`groups`** - die inhaltlich zusammengehörigen "Dinge" (z. B. ein Tier,
   ein Weihnachtssymbol, ...). `id` muss innerhalb des Sets eindeutig sein,
   `name` ist nur zur Orientierung beim Bearbeiten.
+* **`difficulty`** - optional, je Gruppe: 1 (leicht), 2 (mittel) oder
+  3 (schwer). Danach lassen sich beim Spielen Gruppen auswählen; Gruppen
+  ohne Angabe sind immer dabei.
 * **`members`** - für **jede** in `roles` definierte Rolle muss hier ein
   Eintrag stehen, mit dem gleichen `id`-Wert als Schlüssel:
   * bei `content_type: "image"`: ein Bildpfad, z. B.

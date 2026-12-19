@@ -111,6 +111,7 @@ func _build_lobby_options(options_box: VBoxContainer, host: bool) -> void:
 		_group_box.picker.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
 		_group_box.choose_button.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
 		_group_box.members_button.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
+		_group_box.difficulty_switches.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
 		_group_box.changed.connect(_send_config)
 		options_box.add_child(_group_box)
 	else:

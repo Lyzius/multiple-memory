@@ -22,6 +22,9 @@ const NONE := 0
 ## Kept short: a card has little room.
 const TEXT_LENGTH_HINT := 30
 
+## The answer's field for a group's level, next to the members' fields.
+const DIFFICULTY_KEY := "Schwierigkeit"
+
 const ERROR_NO_JSON := "no_json"
 const ERROR_NO_GROUPS := "no_groups"
 
@@ -48,13 +51,20 @@ static func member_keys(columns: Array, first_is_name: bool) -> Array:
 		keys.append(unique)
 	return keys
 
+## DIFFICULTY_KEY, or a variation of it if a member is called that.
+static func difficulty_key(keys: Array) -> String:
+	var key := DIFFICULTY_KEY
+	while keys.any(func(other): return _normalized(str(other)) == _normalized(key)):
+		key += " (Stufe)"
+	return key
+
 ## The prompt to paste into an AI chat. existing_names: the groups the set
 ## already has complete, so the answer brings new ones. incomplete: the
 ## groups with something missing, one entry per column each - a text, or
-## for a picture member whether it has its picture - so the answer brings
-## them back complete. count: new groups wanted; ALL for all there are
-## on the topic, NONE for only completing the unfinished ones - nothing
-## on the topic.
+## for a picture member whether it has its picture - and after those the
+## group's level, so the answer brings them back complete. count: new
+## groups wanted; ALL for all there are on the topic, NONE for only
+## completing the unfinished ones.
 static func build(topic: String, count: int, columns: Array, first_is_name: bool, existing_names: Array = [], incomplete: Array = []) -> String:
 	var keys := member_keys(columns, first_is_name)
 	var lines: PackedStringArray = []
@@ -71,6 +81,8 @@ static func build(topic: String, count: int, columns: Array, first_is_name: bool
 	lines.append("Jede Gruppe hat diese Felder:")
 	for i in range(columns.size()):
 		lines.append("- \"%s\": %s" % [keys[i], _describe(columns[i], i == 0 and first_is_name)])
+	var level_key := difficulty_key(keys)
+	lines.append("- \"%s\": wie schwer die Gruppe für durchschnittliche Erwachsene ist, verglichen mit den anderen Gruppen zum Thema - 1 (leicht, allgemein bekannt), 2 (mittel) oder 3 (schwer, kennen nur wenige)" % level_key)
 	lines.append("")
 	lines.append("Wichtig:")
 	lines.append("- Alle Angaben müssen sachlich stimmen.")
@@ -94,12 +106,15 @@ static func build(topic: String, count: int, columns: Array, first_is_name: bool
 						known[keys[i]] = ""
 				else:
 					known[keys[i]] = str(values[i])
+			var level: int = values[keys.size()] if values.size() > keys.size() else GroupDifficulty.NONE
+			known[level_key] = level if level != GroupDifficulty.NONE else ""
 			lines.append("  " + JSON.stringify(known, "", false))
 	lines.append("")
 	lines.append("Antworte nur mit JSON in genau dieser Form, ohne Erklärungen davor oder danach:")
 	var example := {}
 	for key in keys:
 		example[key] = "..."
+	example[level_key] = 2
 	# In the members' order, not sorted.
 	lines.append(JSON.stringify({ANSWER_KEY: [example]}, "", false))
 	return "\n".join(lines)
@@ -112,8 +127,8 @@ static func _describe(column: Dictionary, is_name: bool) -> String:
 		return "ein Bild - Dateiname oder Suchbegriff auf Wikimedia Commons"
 	return "ein Text"
 
-## Reads a chat's answer: {"groups": [[value per column, in column order]]}
-## or {"error": ERROR_*}. Tolerates what chats add around the JSON - prose,
+## Reads a chat's answer: {"groups": [[value per column, in column order]],
+## "difficulties": [level per group]} or {"error": ERROR_*}. Tolerates what chats add around the JSON - prose,
 ## a ``` block - and keys that differ only in case or spaces. A value
 ## missing for a member stays empty; groups without any value are left out.
 static func parse(answer: String, columns: Array, first_is_name: bool) -> Dictionary:
@@ -132,7 +147,9 @@ static func parse(answer: String, columns: Array, first_is_name: bool) -> Dictio
 		return {"error": ERROR_NO_GROUPS}
 
 	var keys := member_keys(columns, first_is_name)
+	var level_key := difficulty_key(keys)
 	var groups: Array = []
+	var difficulties: Array = []
 	for entry in list:
 		if not entry is Dictionary:
 			continue
@@ -150,11 +167,12 @@ static func parse(answer: String, columns: Array, first_is_name: bool) -> Dictio
 			values.append(text)
 		if any:
 			groups.append(values)
+			difficulties.append(GroupDifficulty.from_value(by_key.get(_normalized(level_key), GroupDifficulty.NONE)))
 		if groups.size() >= ContentLoader.MAX_GROUPS:
 			break
 	if groups.is_empty():
 		return {"error": ERROR_NO_GROUPS}
-	return {"groups": groups}
+	return {"groups": groups, "difficulties": difficulties}
 
 static func _normalized(key: String) -> String:
 	return key.strip_edges().to_lower().replace(" ", "").replace("_", "")

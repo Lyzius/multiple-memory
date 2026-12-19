@@ -7,8 +7,10 @@ extends RefCounted
 var id: String
 var name: String        # host-facing label only, never sent while hidden
 var members: Dictionary  # role_id (String) -> content_ref (String)
+var difficulty: int = GroupDifficulty.NONE
 
-func _init(p_id: String, p_name: String, p_members: Dictionary) -> void:
+func _init(p_id: String, p_name: String, p_members: Dictionary, p_difficulty: int = GroupDifficulty.NONE) -> void:
+	difficulty = p_difficulty
 	id = p_id
 	name = p_name
 	members = p_members
@@ -22,7 +24,10 @@ func is_complete(role_ids: Array) -> bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"id": id, "name": name, "members": members.duplicate()}
+	var data := {"id": id, "name": name, "members": members.duplicate()}
+	if difficulty != GroupDifficulty.NONE:
+		data["difficulty"] = difficulty
+	return data
 
 static func from_dict(data: Dictionary) -> ContentGroup:
-	return ContentGroup.new(data["id"], data["name"], data["members"])
+	return ContentGroup.new(data["id"], data["name"], data["members"], GroupDifficulty.from_value(data.get("difficulty", GroupDifficulty.NONE)))

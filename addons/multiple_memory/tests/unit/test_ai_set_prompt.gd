@@ -20,17 +20,17 @@ func test_member_keys_use_names_and_fill_in_unnamed_ones(t) -> void:
 
 func test_prompt_names_members_count_topic_and_existing_groups(t) -> void:
 	var prompt := AiSetPrompt.build("heimische Bäume", 12, TREES, true, ["Eiche", " "])
-	for part in ["heimische Bäume", "genau 12 neue Gruppen", "\"Baum\": der Name der Gruppe", "\"Blatt\": ein Bild", "Wikimedia Commons", "\"Merkmal\": ein Text", "vollständig, lass sie weg: Eiche", "{\"gruppen\":[{\"Baum\":\"...\",\"Blatt\":\"...\",\"Merkmal\":\"...\"}]}"]:
+	for part in ["heimische Bäume", "genau 12 neue Gruppen", "\"Baum\": der Name der Gruppe", "\"Blatt\": ein Bild", "Wikimedia Commons", "\"Merkmal\": ein Text", "vollständig, lass sie weg: Eiche", "{\"gruppen\":[{\"Baum\":\"...\",\"Blatt\":\"...\",\"Merkmal\":\"...\",\"Schwierigkeit\":2}]}", "\"Schwierigkeit\": wie schwer"]:
 		t.expect_true(prompt.contains(part), "the prompt must contain '%s'" % part)
 	t.expect_true(not AiSetPrompt.build("x", 3, TREES, true).contains("lass sie weg"), "without existing groups nothing is to be left out")
 
 func test_prompt_for_all_groups_and_for_completing_unfinished_ones(t) -> void:
-	var prompt := AiSetPrompt.build("EU-Länder", AiSetPrompt.ALL, TREES, true, [], [["Birke", false, ""], ["Linde", true, "Herzblätter"]])
+	var prompt := AiSetPrompt.build("EU-Länder", AiSetPrompt.ALL, TREES, true, [], [["Birke", false, "", 3], ["Linde", true, "Herzblätter", 0]])
 	t.expect_true(prompt.contains("alle Gruppen, die es zu diesem Thema gibt"), "'Alle' asks for the complete list")
 	t.expect_true(not prompt.contains("neue Gruppen"), "'Alle' names no number")
 	t.expect_true(prompt.contains("fülle die leeren Felder aus"), "unfinished groups are to be completed")
-	t.expect_true(prompt.contains("{\"Baum\":\"Birke\",\"Blatt\":\"\",\"Merkmal\":\"\"}"), "an unfinished group shows what it has and what is missing")
-	t.expect_true(prompt.contains("{\"Baum\":\"Linde\",\"Merkmal\":\"Herzblätter\"}"), "a picture that is there is not asked for")
+	t.expect_true(prompt.contains("{\"Baum\":\"Birke\",\"Blatt\":\"\",\"Merkmal\":\"\",\"Schwierigkeit\":3}"), "an unfinished group shows what it has and what is missing")
+	t.expect_true(prompt.contains("{\"Baum\":\"Linde\",\"Merkmal\":\"Herzblätter\",\"Schwierigkeit\":\"\"}"), "a picture that is there is not asked for")
 
 func test_prompt_names_each_member_once_and_can_ask_for_no_new_groups(t) -> void:
 	var prompt := AiSetPrompt.build("EU-Länder", AiSetPrompt.NONE, TREES, true, [], [["Birke", false, ""]])
@@ -43,6 +43,11 @@ func test_parses_an_answer_wrapped_in_prose_and_a_code_block(t) -> void:
 	var answer := "Gern! Hier ist das JSON:\n```json\n{\"gruppen\": [{\"Baum\": \"Eiche\", \"Blatt\": \"Quercus robur leaf\", \"Merkmal\": \"Eicheln\"}, {\"baum\": \" Birke \", \"BLATT\": \"Betula pendula leaf\"}]}\n```\nViel Spaß!"
 	var parsed := AiSetPrompt.parse(answer, TREES, true)
 	t.expect_eq(parsed.get("groups"), [["Eiche", "Quercus robur leaf", "Eicheln"], ["Birke", "Betula pendula leaf", ""]], "keys match regardless of case and spaces, a missing value stays empty")
+
+func test_reads_the_level_of_every_group(t) -> void:
+	var parsed := AiSetPrompt.parse("[{\"Baum\": \"A\", \"Schwierigkeit\": 1}, {\"Baum\": \"B\", \"schwierigkeit\": \"Schwer\"}, {\"Baum\": \"C\", \"Schwierigkeit\": \"2\"}, {\"Baum\": \"D\", \"Schwierigkeit\": 7}, {\"Baum\": \"E\"}]", TREES, true)
+	t.expect_eq(parsed.get("difficulties"), [1, 3, 2, 0, 0], "numbers, names and numbers as text; anything else is no level")
+	t.expect_eq(AiSetPrompt.difficulty_key(["Text", "schwierigkeit"]), "Schwierigkeit (Stufe)", "a member of that name keeps it")
 
 func test_parses_a_bare_list_and_skips_empty_or_odd_entries(t) -> void:
 	var parsed := AiSetPrompt.parse("[{\"Baum\": \"Linde\", \"Merkmal\": 1990}, {}, \"Text\", {\"Baum\": \"\"}]", TREES, true)

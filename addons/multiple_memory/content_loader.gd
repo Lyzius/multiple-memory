@@ -170,6 +170,8 @@ static func _validate_schema(data: Dictionary) -> String:
 			return "malformed_group"
 		if typeof(group["members"]) != TYPE_DICTIONARY:
 			return "malformed_group"
+		if not GroupDifficulty.is_valid(group.get("difficulty", GroupDifficulty.NONE)):
+			return "invalid_group_difficulty"
 		for role_id in group["members"]:
 			if not role_ids.has(role_id):
 				return "group_member_of_unknown_role"

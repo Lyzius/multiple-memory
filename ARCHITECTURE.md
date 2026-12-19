@@ -98,6 +98,7 @@ ContentSet          -- z. B. "Tiere", vom Host in der Lobby wählbar
   ├── roles: Array[ContentRole]    -- gemeinsame Rollen für alle Gruppen des Sets
   │                                   (z. B. "Bild 1", "Bild 2", "Text DE")
   └── groups: Array[ContentGroup]  -- z. B. "Hund", "Katze", ...
+         ├── difficulty: int        -- 0 ohne Angabe, 1 leicht, 2 mittel, 3 schwer
          └── members: Dictionary    -- role_id -> content_ref, ein Wert pro Rolle
 ```
 

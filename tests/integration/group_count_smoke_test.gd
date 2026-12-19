@@ -124,6 +124,49 @@ func _run() -> bool:
 	if not box.members_button.disabled or box.active_role_ids() != ["x", "y"]:
 		return _fail("another set starts with all members; with only two there is nothing to choose")
 
+	# --- Levels: offered only where groups differ, groups without one
+	# always take part, and the room deals exactly what is shown ---
+	if box.difficulty_switches.visible:
+		return _fail("a set without levels must not offer any")
+	for i in range(28):
+		groups[i].difficulty = [GroupDifficulty.EASY, GroupDifficulty.MEDIUM, GroupDifficulty.HARD, GroupDifficulty.NONE][i % 4]
+	var meta: Array = MultipleMemoryRoom.groups_meta(set)
+	box.set_members(members)
+	box.set_groups(meta, 3)
+	box.picker.select_count(0)
+	if not box.difficulty_switches.visible or box.group_selection() != {"mode": MemoryRules.MODE_ALL}:
+		return _fail("a set with levels must offer them, all on")
+	box.choose_button.pressed.emit()
+	GroupExclusionDialog.open_dialog.set_included("g2", false)  # a hard one
+	GroupExclusionDialog.open_dialog.apply()
+	box.difficulty_switches.button_of(GroupDifficulty.HARD).pressed.emit()
+	if box.remaining_count() != 21 or not _item_texts(box.picker).has("Alle 21 (63 Karten)") or box.choose_button.text != GroupSelectionBox.CHOOSE_BUTTON:
+		return _fail("without the hard ones 21 groups must be left, got %d / %s / %s" % [box.remaining_count(), _item_texts(box.picker), box.choose_button.text])
+	selection = box.group_selection()
+	result = MemoryRules.start_game(set, ["a", "b", "c"], selection, [1, 2], {1: "A", 2: "B"}, 7)
+	if result.has("error") or result["state"].cards.size() != 63:
+		return _fail("21 groups of 3 must deal 63 cards (error '%s')" % result.get("error", ""))
+	for card in result["state"].cards:
+		if set.find_group(card.group_id).difficulty == GroupDifficulty.HARD:
+			return _fail("a level that is off must not be dealt")
+	# As it comes back from a room, over the network.
+	var over_network: Dictionary = JSON.parse_string(JSON.stringify(selection))
+	mirror.set_members(members)
+	mirror.set_groups(JSON.parse_string(JSON.stringify(meta)), 3)
+	mirror.apply_selection(over_network)
+	if mirror.group_selection() != selection:
+		return _fail("levels must be shown again as chosen: %s instead of %s" % [mirror.group_selection(), selection])
+	box.apply_selection(over_network)
+	box.difficulty_switches.button_of(GroupDifficulty.HARD).pressed.emit()
+	if box.remaining_count() != 27:
+		return _fail("switched on again, the hard ones are back - except the one left out by itself, got %d" % box.remaining_count())
+	# The last level can't go when nothing else is left.
+	box.set_groups([{"id": "x", "name": "X", "difficulty": 1}, {"id": "y", "name": "Y", "difficulty": 3}], 3)
+	box.difficulty_switches.button_of(GroupDifficulty.EASY).pressed.emit()
+	box.difficulty_switches.button_of(GroupDifficulty.HARD).pressed.emit()
+	if box.remaining_count() != 1:
+		return _fail("something must be left to play with, got %d" % box.remaining_count())
+
 	# A different set starts without anything left out.
 	box.set_groups([{"id": "x", "name": "X"}, {"id": "y", "name": "Y"}], 2)
 	if box.remaining_count() != 2 or box.group_selection() != {"mode": MemoryRules.MODE_ALL}:
