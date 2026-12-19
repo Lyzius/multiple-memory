@@ -265,6 +265,7 @@ func build_ui(title_text: String) -> void:
 	_groups_margin.add_child(_groups_box)
 	_groups_scroll.get_v_scroll_bar().visibility_changed.connect(_update_scroll_margins)
 	_update_scroll_margins()
+	resized.connect(_queue_fit_groups_scroll)
 	box.resized.connect(_queue_fit_groups_scroll)
 	box.minimum_size_changed.connect(_queue_fit_groups_scroll)
 	_groups_margin.minimum_size_changed.connect(_queue_fit_groups_scroll)
@@ -467,13 +468,15 @@ func _queue_fit_groups_scroll() -> void:
 
 ## The group list is as high as its groups, as long as they fit between
 ## the name and the storage switch; beyond that it scrolls. Measured
-## against the page box, whose height the window decides, not against the
-## lists' row, which grows with the list.
+## against the page itself, whose height the window decides - not against
+## the box in it, which grows past the window when its content (the
+## password field appearing under a full list) needs more.
 func _fit_groups_scroll() -> void:
 	_fit_pending = false
 	var others_in_box: float = _box.get_combined_minimum_size().y - _lists.get_combined_minimum_size().y
 	var others_in_column: float = _groups_column.get_combined_minimum_size().y - _groups_scroll.custom_minimum_size.y
-	var room: float = _box.size.y - others_in_box - others_in_column
+	var page_height: float = size.y - GameScreen.TOP_PADDING - GameScreen.BOTTOM_PADDING
+	var room: float = page_height - others_in_box - others_in_column
 	var content: float = _groups_margin.get_combined_minimum_size().y
 	var height: float = maxf(minf(content, room), minf(content, MIN_GROUPS_HEIGHT))
 	if absf(height - _groups_scroll.custom_minimum_size.y) > 0.5:

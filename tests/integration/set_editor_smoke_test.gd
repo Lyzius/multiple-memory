@@ -653,4 +653,29 @@ func _run() -> bool:
 		return _fail("the completed group must have its picture now")
 	if (second_filled.get_child(0) as LineEdit).text != "Zwei 0":
 		return _fail("a field filled in before must stay as it was")
+
+	# --- A full group list gives way to the password field and to messages:
+	# the buttons move up, nothing is pushed out of the window ---
+	editor._on_storage_selected(SetEditorView.STORAGE_LOCAL)
+	for i in range(40):
+		editor._add_group()
+	for i in range(5):
+		await process_frame
+	var page_bottom: float = editor.size.y - GameScreen.BOTTOM_PADDING
+	var buttons_before: float = editor._save_button.global_position.y
+	var list_before: float = editor._groups_scroll.size.y
+	editor._on_storage_selected(SetEditorView.STORAGE_SERVER)
+	for i in range(5):
+		await process_frame
+	if not editor._password_edit.visible:
+		return _fail("a set for the server must ask for the password")
+	if editor._save_button.global_position.y > buttons_before + 1.0:
+		return _fail("the password field must not push the buttons down: %s -> %s" % [buttons_before, editor._save_button.global_position.y])
+	if editor._groups_scroll.size.y >= list_before:
+		return _fail("a full list must make room for the password field")
+	editor._status_label.text = "Eine Meldung\nmit zwei Zeilen"
+	for i in range(5):
+		await process_frame
+	if editor._status_label.get_rect().end.y + editor._box.position.y > page_bottom + 1.0:
+		return _fail("a message under the buttons must stay in the window")
 	return true
