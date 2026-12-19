@@ -5,15 +5,15 @@
 ##   one to three dots     which levels of difficulty take part - offered
 ##                         only for a set whose groups have different ones;
 ##                         groups without a level always take part
-##   "Alle 17 Gruppen"     all groups, or a fixed number of them drawn at
-##                         random for every Partie (GroupCountPicker)
-##   "Gruppen …"           which groups are left out altogether
-##                         (GroupExclusionDialog); the number above is then
-##                         drawn from the rest
 ##   "Mitglieder …"        which members are dealt as cards - all of
 ##                         them, or some (at least two, a group needs two
 ##                         cards). A member that only names the groups is
 ##                         never offered: it is no card.
+##   "Gruppen …"           which groups are left out altogether
+##                         (GroupExclusionDialog); the number below is then
+##                         drawn from the rest
+##   "Alle 17 Gruppen"     all groups, or a fixed number of them drawn at
+##                         random for every Partie (GroupCountPicker)
 ##
 ## What it stands for is MemoryRules' group selection, see
 ## group_selection(), and its active roles, see active_role_ids().
@@ -57,11 +57,6 @@ func _init() -> void:
 	difficulty_switches.toggled.connect(_toggle_level)
 	add_child(difficulty_switches)
 
-	picker = GroupCountPicker.new()
-	picker.item_selected.connect(func(_index: int): changed.emit())
-	add_child(picker)
-
-	# The finer choices, needed less often: side by side.
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", ROW_SEPARATION)
 	add_child(buttons)
@@ -69,11 +64,15 @@ func _init() -> void:
 	choose_button.pressed.connect(_open_dialog)
 	members_button = Button.new()
 	members_button.pressed.connect(_open_members_dialog)
-	for button in [choose_button, members_button]:
+	for button in [members_button, choose_button]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.size_flags_stretch_ratio = 1.0
 		button.clip_text = true  # equally wide, whatever they say
 		buttons.add_child(button)
+
+	picker = GroupCountPicker.new()
+	picker.item_selected.connect(func(_index: int): changed.emit())
+	add_child(picker)
 	_refresh()
 
 func _ready() -> void:

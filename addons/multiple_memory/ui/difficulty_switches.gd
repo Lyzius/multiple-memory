@@ -31,14 +31,7 @@ func show_levels(offered: Array, on: Array) -> void:
 	for level in _buttons:
 		var button: Button = _buttons[level]
 		button.visible = offered.has(level)
-		var style := StyleBoxFlat.new()
-		style.set_corner_radius_all(5)
-		style.set_border_width_all(1)
-		style.bg_color = GameColors.TAB_TRACK_BG if on.has(level) else Color.TRANSPARENT
-		style.border_color = GameColors.TAB_PILL_BG if on.has(level) else GameColors.DIALOG_BUTTON_BORDER
-		for state in ["normal", "hover", "pressed"]:
-			button.add_theme_stylebox_override(state, style)
-		(button.get_child(0) as Control).modulate.a = 1.0 if on.has(level) else OFF_ALPHA
+		button.modulate.a = 1.0 if on.has(level) else OFF_ALPHA
 
 func button_of(level: int) -> Button:
 	return _buttons[level]
