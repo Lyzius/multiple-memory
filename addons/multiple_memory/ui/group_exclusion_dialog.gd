@@ -19,6 +19,8 @@ const UNNAMED_FORMAT := "Gruppe %d"
 const WIDTH := 360
 const LIST_HEIGHT := 380
 const ROW_HEIGHT := 34
+## Between a group's name and the dots of its level.
+const DOTS_GAP := 6.0
 const MARGIN := 22
 const CORNER_RADIUS := 20
 const BACKGROUND_ALPHA := 0.97
@@ -31,7 +33,8 @@ var _boxes: Dictionary = {}  # group id -> CheckBox
 var _apply_button: Button
 var _min_included := 1
 
-## groups: [{"id": String, "name": String}], in the set's order.
+## groups: [{"id": String, "name": String}], in the set's order; one with a
+## "difficulty" shows it as dots behind its name.
 ## title, unnamed_format: for a list of something else than groups.
 static func open(anchor: Node, groups: Array, excluded: Array, title: String = TITLE, min_included: int = 1, unnamed_format: String = UNNAMED_FORMAT) -> GroupExclusionDialog:
 	if is_instance_valid(open_dialog):
@@ -117,6 +120,7 @@ func _build(groups: Array, excluded: Array, title_text: String, unnamed_format: 
 		check.text = group_name if group_name != "" else unnamed_format % (i + 1)
 		check.button_pressed = not excluded.has(group["id"])
 		check.toggled.connect(func(_on: bool): _update_apply_enabled())
+		_add_dots(check, int(group.get("difficulty", GroupDifficulty.NONE)))
 		list.add_child(check)
 		_boxes[group["id"]] = check
 
@@ -130,6 +134,21 @@ func _build(groups: Array, excluded: Array, title_text: String, unnamed_format: 
 	cancel_button.pressed.connect(cancel)
 	buttons.add_child(cancel_button)
 	_update_apply_enabled()
+
+## Inside the check box, right behind its text, so the whole row stays
+## clickable. How wide the text is, is known once the theme is.
+func _add_dots(check: CheckBox, level: int) -> void:
+	if level == GroupDifficulty.NONE:
+		return
+	var dots := DifficultyDots.new(level)
+	dots.custom_minimum_size.x = DifficultyDots.width_of(level)
+	dots.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	check.add_child(dots)
+	check.ready.connect(func():
+		var text_end := check.get_minimum_size().x
+		dots.offset_left = text_end + DOTS_GAP
+		dots.offset_right = dots.offset_left + dots.custom_minimum_size.x
+		check.custom_minimum_size.x = dots.offset_right)
 
 func _update_apply_enabled() -> void:
 	_apply_button.disabled = _boxes.size() - excluded_ids().size() < _min_included

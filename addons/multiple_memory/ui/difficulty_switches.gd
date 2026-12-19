@@ -1,5 +1,5 @@
-## "Leicht / Mittel / Schwer" side by side, each switched on or off by
-## itself: which levels take part. Levels nothing has are not offered.
+## One switch per level of difficulty side by side, each showing its dots
+## and switched on or off by itself: which levels take part. Levels nothing has are not offered.
 class_name DifficultySwitches
 extends HBoxContainer
 
@@ -10,8 +10,6 @@ signal toggled(level: int)
 const HEIGHT := 34
 const GAP := 6
 const OFF_ALPHA := 0.4
-## At least this much room left and right of a switch's dots and name.
-const PADDING := 6
 
 var _buttons: Dictionary = {}  # level -> Button
 
@@ -23,21 +21,9 @@ func _init() -> void:
 		button.custom_minimum_size = Vector2(0, HEIGHT)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.pressed.connect(func(): toggled.emit(level))
-		var content := HBoxContainer.new()
-		content.alignment = BoxContainer.ALIGNMENT_CENTER
-		content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var dots := DifficultyDots.new(level)
-		# As wide as its own dots, so they sit right next to the name.
-		dots.custom_minimum_size.x = level * DifficultyDots.RADIUS * 2.0 + (level - 1) * DifficultyDots.GAP
-		content.add_child(dots)
-		var label := Label.new()
-		label.text = GroupDifficulty.NAMES[level]
-		content.add_child(label)
-		button.add_child(content)
-		# A button doesn't grow with what is put into it by itself.
-		content.minimum_size_changed.connect(func():
-			button.custom_minimum_size.x = content.get_combined_minimum_size().x + 2 * PADDING)
+		dots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		button.add_child(dots)
 		add_child(button)
 		_buttons[level] = button
 

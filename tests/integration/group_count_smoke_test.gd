@@ -137,6 +137,10 @@ func _run() -> bool:
 	if not box.difficulty_switches.visible or box.group_selection() != {"mode": MemoryRules.MODE_ALL}:
 		return _fail("a set with levels must offer them, all on")
 	box.choose_button.pressed.emit()
+	for i in range(4):  # easy, medium, hard, none
+		var dots: Array = GroupExclusionDialog.open_dialog._boxes["g%d" % i].find_children("*", "DifficultyDots", true, false)
+		if (dots[0].level if not dots.is_empty() else GroupDifficulty.NONE) != groups[i].difficulty:
+			return _fail("the list of groups must show each one's level")
 	GroupExclusionDialog.open_dialog.set_included("g2", false)  # a hard one
 	GroupExclusionDialog.open_dialog.apply()
 	box.difficulty_switches.button_of(GroupDifficulty.HARD).pressed.emit()

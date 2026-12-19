@@ -14,8 +14,11 @@ var level: int = GroupDifficulty.NONE:
 func _init(p_level: int = GroupDifficulty.NONE) -> void:
 	level = p_level
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var most := GroupDifficulty.LEVELS.size()
-	custom_minimum_size = Vector2(most * RADIUS * 2.0 + (most - 1) * GAP, RADIUS * 2.0)
+	custom_minimum_size = Vector2(width_of(GroupDifficulty.HARD), RADIUS * 2.0)
+
+## How wide the dots themselves are - the control always has room for three.
+static func width_of(p_level: int) -> float:
+	return p_level * RADIUS * 2.0 + maxi(p_level - 1, 0) * GAP
 
 func _draw() -> void:
 	var color: Color = GroupDifficulty.COLORS[level]
