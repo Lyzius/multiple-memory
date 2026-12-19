@@ -1,15 +1,16 @@
 ## "Mithilfe von KI füllen": fills the set editor's groups with the help of any AI
 ## chat, in three steps the dialog explains - copy a prompt, let a chat
-## answer it, paste the answer. The dialog only collects the topic, the
-## number of groups and an optional contact for Wikimedia; what the
-## buttons do is up to whoever opened it (SetEditorView), via the signals.
+## answer it, paste the answer. The topic is the set's name; the dialog
+## only collects the number of groups and an optional contact for
+## Wikimedia; what the buttons do is up to whoever opened it
+## (SetEditorView), via the signals.
 ## Looks like GroupExclusionDialog.
 class_name AiFillDialog
 extends Control
 
-## "Prompt kopieren": topic and number of groups as entered - or
-## AiSetPrompt.ALL when "Alle" is ticked.
-signal copy_requested(topic: String, count: int)
+## "Prompt kopieren": the number of groups as entered - or
+## AiSetPrompt.ALL when "Alle" is on.
+signal copy_requested(count: int)
 ## "Antwort einfügen".
 signal paste_requested()
 ## The contact for Wikimedia was changed.
@@ -20,7 +21,14 @@ const STEPS := "Prompt kopieren, in einen KI-Chat einfügen, dessen Antwort kopi
 const DEFAULT_COUNT := 15
 const WIDTH := 520
 const COUNT_WIDTH := 80
-const MARGIN := 22
+const MARGIN := 28
+## Between the dialog's parts, and the extra room before the e-mail part.
+const SEPARATION := 20
+const SECTION_GAP := 12
+const NO_NAME := "Gib dem Set zuerst oben einen Namen - er ist das Thema für die KI."
+const CONTACT_LABEL := "E-Mail-Adresse für Wikimedia (optional)"
+const CONTACT_HINT := "Die Bilder kommen von Wikimedia Commons. Ohne Kontaktangabe lässt Wikimedia nur etwa 10 Anfragen pro Minute zu, ein großes Set braucht dann einige Minuten. Mit E-Mail-Adresse sind es bis zu 200 pro Minute. Die Adresse wird nur an Wikimedia geschickt und auf diesem Gerät gespeichert."
+
 const CORNER_RADIUS := 20
 const BACKGROUND_ALPHA := 0.97
 const DIM_COLOR := Color(0, 0, 0, 0.5)
@@ -28,7 +36,7 @@ const DIM_COLOR := Color(0, 0, 0, 0.5)
 ## The dialog currently on screen, or null.
 static var open_dialog: AiFillDialog
 
-var _topic_edit: LineEdit
+var _topic := ""
 var _count_spin: SpinBox
 var _all_check: Button
 var _contact_edit: LineEdit
@@ -43,11 +51,10 @@ static func open(anchor: Node, topic: String, contact: String) -> AiFillDialog:
 	dialog._build(topic, contact)
 	anchor.get_window().add_child(dialog)
 	open_dialog = dialog
-	dialog._topic_edit.grab_focus.call_deferred()
 	return dialog
 
 func topic() -> String:
-	return _topic_edit.text.strip_edges()
+	return _topic
 
 func count() -> int:
 	return AiSetPrompt.ALL if _all_check.button_pressed else int(_count_spin.value)
@@ -86,7 +93,7 @@ func _build(topic_text: String, contact: String) -> void:
 	center.add_child(box)
 
 	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 12)
+	content.add_theme_constant_override("separation", SEPARATION)
 	box.add_child(content)
 
 	var title := Label.new()
@@ -96,24 +103,20 @@ func _build(topic_text: String, contact: String) -> void:
 
 	content.add_child(_hint(STEPS))
 
-	var topic_row := HBoxContainer.new()
-	topic_row.add_theme_constant_override("separation", 8)
-	content.add_child(topic_row)
-	_topic_edit = LineEdit.new()
-	_topic_edit.placeholder_text = "Thema, z. B. Bäume"
-	_topic_edit.text = topic_text
-	_topic_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_topic_edit.text_changed.connect(func(_text: String): _update_copy_enabled())
-	topic_row.add_child(_topic_edit)
+	_topic = topic_text.strip_edges()
+	var count_row := HBoxContainer.new()
+	count_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	count_row.add_theme_constant_override("separation", 10)
+	content.add_child(count_row)
+	var count_label := Label.new()
+	count_label.text = "Anzahl Gruppen"
+	count_row.add_child(count_label)
 	_count_spin = SpinBox.new()
 	_count_spin.min_value = 1
 	_count_spin.max_value = AiSetPrompt.MAX_COUNT
 	_count_spin.value = DEFAULT_COUNT
 	_count_spin.custom_minimum_size.x = COUNT_WIDTH
-	topic_row.add_child(_count_spin)
-	var count_label := Label.new()
-	count_label.text = "Gruppen"
-	topic_row.add_child(count_label)
+	count_row.add_child(_count_spin)
 	# "Alle": every group there is on the topic - for fixed sets such as
 	# the EU countries. A toggle button, plainly visible as on or off.
 	_all_check = DialogButton.create("Alle")
@@ -127,13 +130,13 @@ func _build(topic_text: String, contact: String) -> void:
 	for font_state in ["font_pressed_color", "font_hover_pressed_color"]:
 		_all_check.add_theme_color_override(font_state, GameColors.TAB_ACTIVE_FONT_COLOR)
 	_all_check.toggled.connect(func(on: bool): _count_spin.editable = not on)
-	topic_row.add_child(_all_check)
+	count_row.add_child(_all_check)
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	content.add_child(buttons)
 	_copy_button = DialogButton.create("Prompt kopieren")
-	_copy_button.pressed.connect(func(): copy_requested.emit(topic(), count()))
+	_copy_button.pressed.connect(func(): copy_requested.emit(count()))
 	buttons.add_child(_copy_button)
 	_paste_button = DialogButton.create("Antwort einfügen")
 	_paste_button.pressed.connect(func(): paste_requested.emit())
@@ -147,11 +150,22 @@ func _build(topic_text: String, contact: String) -> void:
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	content.add_child(_status_label)
 
+	var gap := Control.new()
+	gap.custom_minimum_size.y = SECTION_GAP
+	content.add_child(gap)
+	content.add_child(HSeparator.new())
+	var contact_part := VBoxContainer.new()
+	contact_part.add_theme_constant_override("separation", 8)
+	content.add_child(contact_part)
+	var contact_label := Label.new()
+	contact_label.text = CONTACT_LABEL
+	contact_part.add_child(contact_label)
 	_contact_edit = LineEdit.new()
-	_contact_edit.placeholder_text = "E-Mail für schnellere Bildsuche (optional)"
+	_contact_edit.placeholder_text = "name@beispiel.de"
 	_contact_edit.text = contact
 	_contact_edit.text_changed.connect(func(text: String): contact_changed.emit(text.strip_edges()))
-	content.add_child(_contact_edit)
+	contact_part.add_child(_contact_edit)
+	contact_part.add_child(_hint(CONTACT_HINT))
 	_update_copy_enabled()
 
 func _hint(text: String) -> Label:
@@ -163,7 +177,9 @@ func _hint(text: String) -> Label:
 	return label
 
 func _update_copy_enabled() -> void:
-	_copy_button.disabled = topic() == ""
+	_copy_button.disabled = _topic == ""
+	if _topic == "":
+		set_status(NO_NAME)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):

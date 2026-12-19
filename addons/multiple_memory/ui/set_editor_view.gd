@@ -1213,9 +1213,9 @@ func _save_password(password: String) -> void:
 
 func _open_ai_dialog() -> void:
 	var dialog := AiFillDialog.open(self, _name_edit.text.strip_edges(), _load_setting("wikimedia", "contact"))
-	dialog.copy_requested.connect(func(topic: String, count: int):
+	dialog.copy_requested.connect(func(count: int):
 		var known := _known_groups()
-		DisplayServer.clipboard_set(AiSetPrompt.build(topic, count, _columns, _first_is_name, known["complete"], known["incomplete"]))
+		DisplayServer.clipboard_set(AiSetPrompt.build(dialog.topic(), count, _columns, _first_is_name, known["complete"], known["incomplete"]))
 		dialog.set_status("Prompt kopiert - jetzt in einen KI-Chat einfügen."))
 	dialog.paste_requested.connect(func():
 		var error := fill_from_answer(DisplayServer.clipboard_get())
