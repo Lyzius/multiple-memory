@@ -572,4 +572,41 @@ func _run() -> bool:
 	editor._load_entry({"set": ContentSet.new("leer", "Leer", example.roles, no_groups), "local": true, "on_server": false, "complete": true})
 	if editor._groups_box.get_child_count() != SetEditorView.INITIAL_GROUPS or editor._build_set()["set"].groups.size() != 0:
 		return _fail("a set without groups must open with %d empty rows" % SetEditorView.INITIAL_GROUPS)
+
+	# --- Filling with an AI chat's answer: the empty rows go, the answer's
+	# groups come in, and their pictures follow one by one ---
+	var a_picture: Dictionary = example.images.values()[0]
+	editor.image_fetcher = func(term: String) -> Dictionary:
+		return {"image": a_picture} if term != "nichts" else {"error": WikimediaImages.ERROR_NOT_FOUND}
+	var keys := AiSetPrompt.member_keys(editor._columns, editor._first_is_name)
+	var image_column := -1
+	for i in range(editor._columns.size()):
+		if editor._columns[i]["type"] == ContentRole.TYPE_IMAGE:
+			image_column = i
+			break
+	var answer_groups: Array = []
+	for group_name in ["Eins", "Zwei"]:
+		var entry := {}
+		for i in range(keys.size()):
+			entry[keys[i]] = (("nichts" if group_name == "Zwei" else "etwas") if i == image_column else "%s %d" % [group_name, i])
+		answer_groups.append(entry)
+	if editor.fill_from_answer("Kein JSON hier") == "":
+		return _fail("an answer without JSON must be reported")
+	var fill_error := editor.fill_from_answer("Hier:\n```json\n%s\n```" % JSON.stringify({"gruppen": answer_groups}))
+	if fill_error != "":
+		return _fail("a well-formed answer must be taken, got '%s'" % fill_error)
+	await process_frame
+	if editor._groups_box.get_child_count() != 2:
+		return _fail("the answer's groups must replace the empty rows, got %d rows" % editor._groups_box.get_child_count())
+	var first_filled: Node = editor._groups_box.get_child(0)
+	var text_column := 1 if image_column == 0 else 0
+	if (first_filled.get_child(text_column) as LineEdit).text != "Eins %d" % text_column:
+		return _fail("the answer's texts must be in the rows")
+	if not await _wait_until(func(): return editor._status_label.text.begins_with("1 von 2 Bildern")):
+		return _fail("the pictures must be fetched and counted, status: '%s'" % editor._status_label.text)
+	if (first_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty():
+		return _fail("a found picture must be in its cell")
+	var second_filled: Node = editor._groups_box.get_child(1)
+	if not editor._picture_button(second_filled.get_child(image_column)).tooltip_text.contains("nichts"):
+		return _fail("a picture not found must leave its search term in the cell's tooltip")
 	return true

@@ -91,6 +91,12 @@ const NAME_WIDTH := 360
 const MEMBER_COUNT_FORMATS := ["%d Mitglied", "%d Mitglieder"]
 const GROUP_COUNT_FORMATS := ["%d Gruppe", "%d Gruppen"]
 const SPACER_BEFORE_COUNT := 4
+## Filling the groups with the help of an AI chat (AiFillDialog).
+const AI_FILL_BUTTON := "Mit KI füllen"
+const AI_ERRORS := {
+	AiSetPrompt.ERROR_NO_JSON: "In der Zwischenablage ist keine passende Antwort - bitte die Antwort des Chats komplett kopieren.",
+	AiSetPrompt.ERROR_NO_GROUPS: "Die Antwort enthält keine Gruppen.",
+}
 ## Headings above the member list, like those above the groups.
 const MEMBERS_HEADING := "Gruppenmitglieder"
 const TYPE_HEADING := "Typ"
@@ -142,6 +148,12 @@ var _box: VBoxContainer
 var _lists: HBoxContainer
 var _groups_column: VBoxContainer
 var _fit_pending := false
+var _wikimedia: WikimediaImages
+## Counts up whenever another set is opened: pictures still being fetched
+## for the one before are then dropped.
+var _fill_generation := 0
+## For tests: term -> {"image"} or {"error"}, instead of asking Wikimedia.
+var image_fetcher: Callable
 var _status_label: Label
 var _member_count_label: Label
 var _group_count_label: Label
@@ -253,9 +265,22 @@ func build_ui(title_text: String) -> void:
 	var add_group_button := Button.new()
 	add_group_button.text = "Gruppe hinzufügen"
 	add_group_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
-	add_group_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_group_button.pressed.connect(func(): _add_group())
-	groups_column.add_child(add_group_button)
+	var group_buttons := HBoxContainer.new()
+	group_buttons.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	group_buttons.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_CODE_AND_JOIN_BUTTON)
+	groups_column.add_child(group_buttons)
+	group_buttons.add_child(add_group_button)
+	var ai_button := Button.new()
+	ai_button.text = AI_FILL_BUTTON
+	ai_button.tooltip_text = "Gruppen mit einem KI-Chat erstellen, Bilder von Wikimedia Commons"
+	ai_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
+	ai_button.pressed.connect(_open_ai_dialog)
+	group_buttons.add_child(ai_button)
+	_wikimedia = WikimediaImages.new()
+	add_child(_wikimedia)
+	_wikimedia.waiting.connect(func(seconds: float):
+		_status_label.text = "Wikimedia bremst - weiter in %d s ..." % ceili(seconds))
 	_group_count_label = _add_count_label(groups_column)
 	_add_spacer(box, LISTS_SPACING)
 
@@ -470,6 +495,7 @@ func _duplicate() -> void:
 
 ## The plain pairs game: one picture and one text per group.
 func _start_new_set() -> void:
+	_fill_generation += 1
 	_current = {}
 	if _picker.item_count > 0:
 		_picker.select(0)
@@ -487,6 +513,7 @@ func _start_new_set() -> void:
 	_duplicate_button.disabled = true
 
 func _load_entry(entry: Dictionary) -> void:
+	_fill_generation += 1
 	_current = entry
 	var set: ContentSet = entry["set"]
 	_name_edit.text = set.name
@@ -1177,6 +1204,109 @@ func _save_password(password: String) -> void:
 	var config := ConfigFile.new()
 	config.load(settings_path)
 	config.set_value("server", "password", password)
+	config.save(settings_path)
+
+# ---------------------------------------------------------------------------
+# Filling the groups with an AI chat
+# ---------------------------------------------------------------------------
+
+func _open_ai_dialog() -> void:
+	var dialog := AiFillDialog.open(self, _name_edit.text.strip_edges(), _load_setting("wikimedia", "contact"))
+	dialog.copy_requested.connect(func(topic: String, count: int):
+		DisplayServer.clipboard_set(AiSetPrompt.build(topic, count, _columns, _first_is_name, _group_names()))
+		dialog.set_status("Prompt kopiert - jetzt in einen KI-Chat einfügen."))
+	dialog.paste_requested.connect(func():
+		var error := fill_from_answer(DisplayServer.clipboard_get())
+		if error == "":
+			dialog.close()
+		else:
+			dialog.set_status(error))
+	dialog.contact_changed.connect(func(contact: String): _save_setting("wikimedia", "contact", contact))
+
+## The names the groups have so far - the top member's text - so the chat
+## leaves them out.
+func _group_names() -> Array:
+	var names: Array = []
+	for row in _groups_box.get_children():
+		var field := row.get_child(0) as LineEdit
+		if field != null and field.text.strip_edges() != "":
+			names.append(field.text.strip_edges())
+	return names
+
+## Takes an AI chat's answer (AiSetPrompt.parse): empty rows go, every
+## group of the answer becomes a row, and its pictures are then fetched
+## one after another. Returns "" or what went wrong, for the player.
+func fill_from_answer(answer: String) -> String:
+	var parsed := AiSetPrompt.parse(answer, _columns, _first_is_name)
+	if parsed.has("error"):
+		return AI_ERRORS.get(parsed["error"], _readable(parsed["error"]))
+	for row in _groups_box.get_children():
+		if _row_is_empty(row):
+			_groups_box.remove_child(row)
+			row.queue_free()
+	var pending: Array = []
+	for values in parsed["groups"]:
+		var row_values: Array = []
+		for i in range(_columns.size()):
+			row_values.append({} if _columns[i]["type"] == ContentRole.TYPE_IMAGE else values[i])
+		_add_group(row_values)
+		var row := _groups_box.get_child(_groups_box.get_child_count() - 1)
+		for i in range(_columns.size()):
+			if _columns[i]["type"] == ContentRole.TYPE_IMAGE and values[i] != "":
+				pending.append({"cell": row.get_child(i), "term": values[i]})
+	_update_save_enabled()
+	_load_pictures(pending)
+	return ""
+
+func _row_is_empty(row: Node) -> bool:
+	for i in range(mini(_columns.size(), row.get_child_count())):
+		var cell := row.get_child(i)
+		if cell is LineEdit and (cell as LineEdit).text.strip_edges() != "":
+			return false
+		if cell.has_meta("picture") and not (cell.get_meta("picture") as Dictionary).is_empty():
+			return false
+	return true
+
+## One picture after another, each into its cell as soon as it is there.
+## A term without a picture leaves its cell empty, the term in its tooltip.
+func _load_pictures(pending: Array) -> void:
+	if pending.is_empty():
+		return
+	var generation := _fill_generation
+	_wikimedia.contact = _load_setting("wikimedia", "contact")
+	var found := 0
+	for k in range(pending.size()):
+		_status_label.text = "Bilder von Wikimedia: %d von %d ..." % [k + 1, pending.size()]
+		var term: String = pending[k]["term"]
+		var result: Dictionary
+		if image_fetcher.is_valid():
+			result = await image_fetcher.call(term)
+		else:
+			result = await _wikimedia.fetch(term)
+		if generation != _fill_generation:
+			return
+		var cell: Control = pending[k]["cell"]
+		if not is_instance_valid(cell) or not cell.is_inside_tree():
+			continue
+		if result.has("image"):
+			_set_cell_picture(cell, result["image"])
+			found += 1
+		else:
+			_picture_button(cell).tooltip_text = "Kein Bild gefunden für: %s" % term
+	_status_label.text = "%d von %d Bildern gefunden." % [found, pending.size()]
+	if found < pending.size():
+		_status_label.text += " Die übrigen über „+“ wählen."
+
+func _load_setting(section: String, key: String) -> String:
+	var config := ConfigFile.new()
+	if config.load(settings_path) != OK:
+		return ""
+	return str(config.get_value(section, key, ""))
+
+func _save_setting(section: String, key: String, value: String) -> void:
+	var config := ConfigFile.new()
+	config.load(settings_path)
+	config.set_value(section, key, value)
 	config.save(settings_path)
 
 func _update_counts() -> void:

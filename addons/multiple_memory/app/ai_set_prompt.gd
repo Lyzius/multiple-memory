@@ -1,0 +1,152 @@
+## Fills a set's groups with the help of any AI chat, without an API: the
+## set editor copies a prompt (build()) that the player pastes into a chat
+## of their choosing - Claude, ChatGPT, Gemini, ... - and the answer, copied
+## back, is read by parse(). The answer names a picture member's content by
+## a search term; WikimediaImages turns that into a picture.
+##
+## columns, everywhere here: the set's members as the editor holds them,
+## [{"type": ContentRole.TYPE_*, "name": String}], top member first.
+## first_is_name: whether the top member names the groups instead of being
+## a card.
+class_name AiSetPrompt
+extends RefCounted
+
+const ANSWER_KEY := "gruppen"
+## Also accepted as the answer's list of groups.
+const ANSWER_KEY_ALIASES := ["gruppen", "groups", "Gruppen", "Groups"]
+const MAX_COUNT := 100
+## Kept short: a card has little room.
+const TEXT_LENGTH_HINT := 30
+
+const ERROR_NO_JSON := "no_json"
+const ERROR_NO_GROUPS := "no_groups"
+
+## The answer's field name for every member, in column order: its own name,
+## else what it is ("Name", "Text 2", "Bild 1") - and unique, since the
+## answer is matched up by these.
+static func member_keys(columns: Array, first_is_name: bool) -> Array:
+	var keys: Array = []
+	var counts := {ContentRole.TYPE_TEXT: 0, ContentRole.TYPE_IMAGE: 0}
+	for i in range(columns.size()):
+		var column: Dictionary = columns[i]
+		var key: String = str(column.get("name", "")).strip_edges().replace("\"", "'")
+		if key == "":
+			if i == 0 and first_is_name:
+				key = "Name"
+			else:
+				counts[column["type"]] += 1
+				key = "%s %d" % ["Bild" if column["type"] == ContentRole.TYPE_IMAGE else "Text", counts[column["type"]]]
+		var unique := key
+		var n := 2
+		while keys.has(unique):
+			unique = "%s %d" % [key, n]
+			n += 1
+		keys.append(unique)
+	return keys
+
+## The prompt to paste into an AI chat. existing_names: the groups the set
+## already has, so the answer brings new ones.
+static func build(topic: String, count: int, columns: Array, first_is_name: bool, existing_names: Array = []) -> String:
+	var keys := member_keys(columns, first_is_name)
+	var lines: PackedStringArray = []
+	lines.append("Ich erstelle ein Memory-Spiel mit Gruppen statt Paaren: Jede Gruppe besteht aus mehreren Karten, die inhaltlich zusammengehören, und wer alle Karten einer Gruppe aufdeckt, hat sie gefunden.")
+	lines.append("")
+	lines.append("Thema: %s" % topic.strip_edges())
+	lines.append("Erstelle genau %d Gruppen zu diesem Thema." % clampi(count, 1, MAX_COUNT))
+	lines.append("")
+	lines.append("Jede Gruppe hat diese Felder:")
+	for i in range(columns.size()):
+		lines.append("- \"%s\": %s" % [keys[i], _describe(columns[i], i == 0 and first_is_name)])
+	lines.append("")
+	lines.append("Wichtig:")
+	lines.append("- Alle Angaben müssen sachlich stimmen.")
+	lines.append("- Die Gruppen sollen sich deutlich voneinander unterscheiden, damit man sie beim Spielen auseinanderhalten kann.")
+	lines.append("- Texte auf Deutsch und kurz, möglichst unter %d Zeichen." % TEXT_LENGTH_HINT)
+	lines.append("- Bild-Suchbegriffe so genau, dass das erste Suchergebnis auf Wikimedia Commons passt: am besten der wissenschaftliche oder englische Name plus das Gesuchte, z. B. \"Quercus robur leaf\". Gibt es dafür eine bekannte Datei auf Wikimedia Commons (Flaggen, Wappen, Karten), nimm deren Dateinamen, z. B. \"Flag of Sweden.svg\". Nur der Suchbegriff, kein Satz.")
+	var names: PackedStringArray = []
+	for name in existing_names:
+		if str(name).strip_edges() != "":
+			names.append(str(name).strip_edges())
+	if not names.is_empty():
+		lines.append("- Diese Gruppen gibt es schon, lass sie weg: %s" % ", ".join(names))
+	lines.append("")
+	lines.append("Antworte nur mit JSON in genau dieser Form, ohne Erklärungen davor oder danach:")
+	var example := {}
+	for key in keys:
+		example[key] = "..."
+	# In the members' order, not sorted.
+	lines.append(JSON.stringify({ANSWER_KEY: [example]}, "", false))
+	return "\n".join(lines)
+
+static func _describe(column: Dictionary, is_name: bool) -> String:
+	var label: String = str(column.get("name", "")).strip_edges()
+	if is_name:
+		return "der Name der Gruppe (Text)" + (" - %s" % label if label != "" else "")
+	if column["type"] == ContentRole.TYPE_IMAGE:
+		return "ein Bild" + (" (%s)" % label if label != "" else "") + " - gib dafür einen Suchbegriff für Wikimedia Commons an"
+	return "ein Text" + (" (%s)" % label if label != "" else "")
+
+## Reads a chat's answer: {"groups": [[value per column, in column order]]}
+## or {"error": ERROR_*}. Tolerates what chats add around the JSON - prose,
+## a ``` block - and keys that differ only in case or spaces. A value
+## missing for a member stays empty; groups without any value are left out.
+static func parse(answer: String, columns: Array, first_is_name: bool) -> Dictionary:
+	var data = _extract_json(answer)
+	if data == null:
+		return {"error": ERROR_NO_JSON}
+	var list = null
+	if data is Array:
+		list = data
+	elif data is Dictionary:
+		for key in ANSWER_KEY_ALIASES:
+			if data.has(key) and data[key] is Array:
+				list = data[key]
+				break
+	if list == null:
+		return {"error": ERROR_NO_GROUPS}
+
+	var keys := member_keys(columns, first_is_name)
+	var groups: Array = []
+	for entry in list:
+		if not entry is Dictionary:
+			continue
+		var by_key := {}
+		for key in entry:
+			by_key[_normalized(str(key))] = entry[key]
+		var values: Array = []
+		var any := false
+		for key in keys:
+			var value = by_key.get(_normalized(key), "")
+			if value is float and value == floorf(value):
+				value = int(value)
+			var text: String = (str(value) if value != null else "").strip_edges().left(ContentLoader.MAX_TEXT_LENGTH)
+			any = any or text != ""
+			values.append(text)
+		if any:
+			groups.append(values)
+		if groups.size() >= ContentLoader.MAX_GROUPS:
+			break
+	if groups.is_empty():
+		return {"error": ERROR_NO_GROUPS}
+	return {"groups": groups}
+
+static func _normalized(key: String) -> String:
+	return key.strip_edges().to_lower().replace(" ", "").replace("_", "")
+
+## The JSON value in a text that may hold more than that: from the first
+## { or [ to the last } or ].
+static func _extract_json(text: String):
+	var start := -1
+	for i in range(text.length()):
+		if text[i] == "{" or text[i] == "[":
+			start = i
+			break
+	if start == -1:
+		return null
+	var end := maxi(text.rfind("}"), text.rfind("]"))
+	if end <= start:
+		return null
+	var json := JSON.new()
+	if json.parse(text.substr(start, end - start + 1)) != OK:
+		return null
+	return json.data
