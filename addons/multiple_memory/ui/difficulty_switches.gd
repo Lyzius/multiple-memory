@@ -1,5 +1,6 @@
 ## One switch per level of difficulty side by side, each showing its dots
-## and switched on or off by itself: which levels take part. Levels nothing has are not offered.
+## and switched on or off by itself: which levels take part. Levels
+## nothing has are not offered.
 class_name DifficultySwitches
 extends HBoxContainer
 
@@ -7,15 +8,14 @@ extends HBoxContainer
 ## says what is on with show_levels().
 signal toggled(level: int)
 
-const HEIGHT := 34
-const GAP := 6
+const HEIGHT := 31
+const GAP := 8
 const OFF_ALPHA := 0.4
 
 var _buttons: Dictionary = {}  # level -> Button
 
 func _init() -> void:
 	add_theme_constant_override("separation", GAP)
-	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	for level in GroupDifficulty.LEVELS:
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(0, HEIGHT)

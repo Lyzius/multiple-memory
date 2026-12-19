@@ -88,6 +88,7 @@ func _run() -> bool:
 	# The setup is a box centered on the screen, as high as it gets with
 	# every seat taken: the title does not move with the player count.
 	var title_top: float = setup_panel.get_global_rect().position.y
+	var start_top: float = start_button.get_global_rect().position.y
 	setup_screen._player_count_control.select(MemoryRules.MAX_PLAYERS)
 	await process_frame
 	await process_frame
@@ -99,6 +100,29 @@ func _run() -> bool:
 	if absf(full_rect.position.y - title_top) > 0.5 or title_top < 20.0:
 		print("FAIL: the local setup's title must stay put whatever the player count (%.0f vs %.0f)" % [title_top, full_rect.position.y])
 		ok = false
+	# Players and cards next to each other, the buttons always in the same
+	# place; every seat with its own color.
+	if setup_screen._is_stacked() or absf(start_button.get_global_rect().position.y - start_top) > 0.5:
+		print("FAIL: side by side, the start button must stay put whatever the player count (%.0f vs %.0f)" % [start_top, start_button.get_global_rect().position.y])
+		ok = false
+	var seat_colors: Dictionary = {}
+	for row in setup_screen._player_rows:
+		seat_colors[row["color"].selected_index()] = true
+	if seat_colors.size() != MemoryRules.MAX_PLAYERS:
+		print("FAIL: every player must start with a color of their own")
+		ok = false
+	# On an upright phone one block is below the other, and all of it fits.
+	var window_size := root.size
+	root.size = Vector2i(415, 900)
+	for i in range(4):
+		await process_frame
+	var phone_rect: Rect2 = setup_panel.get_global_rect()
+	if not setup_screen._is_stacked() or setup_screen.size.x > 420.0 or phone_rect.position.x < 0.0 or phone_rect.end.x > 415.0 or phone_rect.position.y < 0.0 or phone_rect.end.y > 900.0:
+		print("FAIL: on an upright phone the setup must be one column that fits, is %s" % phone_rect)
+		ok = false
+	root.size = window_size
+	for i in range(4):
+		await process_frame
 	setup_screen._player_count_control.select(MemoryRules.MIN_PLAYERS)
 	await process_frame
 	var test_item := -1

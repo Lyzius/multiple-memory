@@ -1,22 +1,20 @@
 ## How many of a set's groups a Partie is played with: all of them, or one
 ## of a few fixed sizes drawn from them. Every choice says how many cards
-## that makes - "6 (18 Karten)", "Alle 28 (84 Karten)".
+## that makes - "6 Gruppen (18 Karten)",
+## "Alle 28 Gruppen (84 Karten)".
 ##
 ## Only the dropdown; GroupSelectionBox puts it together with the choice
 ## of which groups take part at all.
 class_name GroupCountPicker
 extends OptionButton
 
-const COUNT_FORMAT := "%d (%d Karten)"
-const ALL_FORMAT := "Alle %d (%d Karten)"
+const COUNT_FORMAT := "%d Gruppen (%d Karten)"
+const ALL_FORMAT := "Alle %d Gruppen (%d Karten)"
 const ALL_TEXT := "Alle"
-const WIDTH := 280
 ## The sizes offered, as far as there are more groups than that.
 const STEPS := [6, 12, 20]
 
 func _init() -> void:
-	custom_minimum_size = Vector2(WIDTH, 0)
-	size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	set_total(0, 0)
 
 ## total: how many groups there are to play with (0 = not known).

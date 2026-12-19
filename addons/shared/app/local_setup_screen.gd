@@ -3,6 +3,9 @@
 ## and the same measures as LobbyScreen's waiting room, so it reads as part
 ## of the same start screen.
 ##
+## Two columns - who plays on the left, the app's settings on the right -
+## or one below the other where the screen is too narrow for that.
+##
 ## The first player is whoever sat at the start screen - open() takes
 ## their name and color; the others get the colors following that one.
 class_name LocalSetupScreen
@@ -17,13 +20,16 @@ const PLAYER_PLACEHOLDER_FORMAT := "Spieler %d"
 const START_BUTTON := "Spiel starten"
 const BACK_BUTTON := "Zurück"
 const SPACER_AFTER_PLAYER_COUNT := 12
-const SPACER_AFTER_PLAYERS := 16
 const SPACER_BEFORE_START := 28
-const SPACER_AFTER_START := 8
+const COLUMN_GAP := 56
+## Between the two blocks when they are stacked.
+const STACKED_GAP := 24
+## Kept free left and right of the two columns.
+const SIDE_MARGIN := 20
 const ROW_SEPARATION := 8
 
-## The app's settings for a local game (e.g. which set) go here - between
-## the players and "Spiel starten".
+## The app's settings for a local game (e.g. which set) go here - next to
+## the players.
 var options_box: VBoxContainer
 var start_button: Button
 var back_button: Button
@@ -31,6 +37,7 @@ var back_button: Button
 var error_label: Label
 
 var _panel: VBoxContainer
+var _columns: BoxContainer
 var _player_count_control: SegmentedControl
 var _player_names_box: VBoxContainer
 var _player_rows: Array = []  # [{"name": LineEdit, "color": PlayerColorPicker}]
@@ -58,10 +65,17 @@ func setup(title_text: String, min_players: int, max_players: int) -> void:
 	_panel.add_child(title)
 	_add_spacer(_panel, LobbyScreen.SPACER_AFTER_TITLE)
 
+	_columns = BoxContainer.new()
+	_columns.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_panel.add_child(_columns)
+	var players_column := VBoxContainer.new()
+	players_column.custom_minimum_size = Vector2(LobbyScreen.BOX_WIDTH, 0)
+	_columns.add_child(players_column)
+
 	var count_label := Label.new()
 	count_label.text = PLAYER_COUNT_LABEL
 	count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_panel.add_child(count_label)
+	players_column.add_child(count_label)
 
 	var count_options: Array = []
 	for count in range(min_players, max_players + 1):
@@ -69,32 +83,25 @@ func setup(title_text: String, min_players: int, max_players: int) -> void:
 	_player_count_control = SegmentedControl.new()
 	_player_count_control.setup(count_options)
 	_player_count_control.selected.connect(_rebuild_player_rows)
-	_panel.add_child(_player_count_control)
-	_add_spacer(_panel, SPACER_AFTER_PLAYER_COUNT)
+	players_column.add_child(_player_count_control)
+	_add_spacer(players_column, SPACER_AFTER_PLAYER_COUNT)
 
 	_player_names_box = VBoxContainer.new()
 	_player_names_box.add_theme_constant_override("separation", ROW_SEPARATION)
-	_panel.add_child(_player_names_box)
-	_add_spacer(_panel, SPACER_AFTER_PLAYERS)
+	players_column.add_child(_player_names_box)
 
 	options_box = VBoxContainer.new()
-	_panel.add_child(options_box)
+	options_box.custom_minimum_size = Vector2(LobbyScreen.BOX_WIDTH, 0)
+	_columns.add_child(options_box)
 	_add_spacer(_panel, SPACER_BEFORE_START)
-
-	start_button = Button.new()
-	start_button.text = START_BUTTON
-	start_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
-	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	start_button.pressed.connect(func(): start_requested.emit(players()))
-	_panel.add_child(start_button)
-	_add_spacer(_panel, SPACER_AFTER_START)
 
 	back_button = Button.new()
 	back_button.text = BACK_BUTTON
-	back_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
-	back_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	back_button.pressed.connect(func(): back_requested.emit())
-	_panel.add_child(back_button)
+	start_button = Button.new()
+	start_button.text = START_BUTTON
+	start_button.pressed.connect(func(): start_requested.emit(players()))
+	_panel.add_child(LobbyScreen.button_row(back_button, start_button))
 	_add_spacer(_panel, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	error_label = Label.new()
@@ -103,6 +110,8 @@ func setup(title_text: String, min_players: int, max_players: int) -> void:
 	_panel.add_child(error_label)
 
 	_rebuild_player_rows(min_players)
+	resized.connect(_arrange_columns)
+	_arrange_columns()
 	# Whatever changes the height of what is in it - a first set in a
 	# dropdown, another player - is followed, so the box stays in place.
 	_panel.minimum_size_changed.connect(_center_panel)
@@ -152,16 +161,31 @@ func _rebuild_player_rows(count: int) -> void:
 		_player_names_box.add_child(row)
 		_player_rows.append({"name": name_field, "color": color_picker})
 
+func _is_stacked() -> bool:
+	return _columns.vertical
+
+## Side by side, the players' column is always as high as with every seat
+## taken, so the buttons below stay put as well. Stacked, that would only
+## be a hole in the middle.
+func _arrange_columns() -> void:
+	_columns.vertical = size.x < 2 * LobbyScreen.BOX_WIDTH + COLUMN_GAP + 2 * SIDE_MARGIN
+	_columns.add_theme_constant_override("separation", STACKED_GAP if _is_stacked() else COLUMN_GAP)
+	_player_names_box.custom_minimum_size.y = 0.0 if _is_stacked() else _max_players * _row_step() - ROW_SEPARATION
+	_center_panel()
+
+## From one player's row to the next.
+func _row_step() -> float:
+	var row: Control = _player_names_box.get_child(0)
+	return row.get_combined_minimum_size().y + ROW_SEPARATION
+
 ## The same rule as LobbyScreen's box - centered on the screen, the title
 ## its first line - but sized for the most this screen can ever hold: the
 ## box counts as high as it gets with every seat taken, and what is in it
 ## grows downward only. So the title stays put whatever the player count.
 func _center_panel() -> void:
 	var max_height: float = _panel.get_minimum_size().y
-	if not _player_rows.is_empty():
-		var row: Control = _player_names_box.get_child(0)
-		var row_step: float = row.get_combined_minimum_size().y + _player_names_box.get_theme_constant("separation")
-		max_height += (_max_players - _player_rows.size()) * row_step
+	if _is_stacked():
+		max_height += (_max_players - _player_rows.size()) * _row_step()
 	max_height = maxf(max_height, LobbyScreen.BOX_MIN_HEIGHT)
 	_panel.anchor_top = 0.5
 	_panel.anchor_bottom = 0.5

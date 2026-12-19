@@ -31,7 +31,7 @@ var _names: Array = []
 var _button_label: String = "Farbe"
 var _selected_index: int = 0
 
-## colors/names default to GameColors' standard 5-color palette - pass your
+## colors/names default to GameColors' standard palette - pass your
 ## own only if a game genuinely needs a different set.
 func setup(button_label: String, initial_index: int = 0, colors: Array = GameColors.PLAYER_COLORS, names: Array = GameColors.PLAYER_COLOR_NAMES) -> void:
 	_button_label = button_label

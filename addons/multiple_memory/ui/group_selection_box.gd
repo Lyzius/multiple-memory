@@ -2,18 +2,18 @@
 ## of setting up a game that is the same locally and in the host's
 ## waiting room:
 ##
-##   "Mitglieder auswählen"  which members are dealt as cards - all of
+##   one to three dots     which levels of difficulty take part - offered
+##                         only for a set whose groups have different ones;
+##                         groups without a level always take part
+##   "Alle 17 Gruppen"     all groups, or a fixed number of them drawn at
+##                         random for every Partie (GroupCountPicker)
+##   "Gruppen …"           which groups are left out altogether
+##                         (GroupExclusionDialog); the number above is then
+##                         drawn from the rest
+##   "Mitglieder …"        which members are dealt as cards - all of
 ##                         them, or some (at least two, a group needs two
 ##                         cards). A member that only names the groups is
 ##                         never offered: it is no card.
-##   Leicht/Mittel/Schwer  which levels of difficulty take part - offered
-##                         only for a set whose groups have different ones;
-##                         groups without a level always take part
-##   "Gruppenanzahl"       all groups, or a fixed number of them drawn at
-##                         random for every Partie (GroupCountPicker)
-##   "Gruppen auswählen"   which groups are left out altogether
-##                         (GroupExclusionDialog); the number above is then
-##                         drawn from the rest
 ##
 ## What it stands for is MemoryRules' group selection, see
 ## group_selection(), and its active roles, see active_role_ids().
@@ -24,17 +24,13 @@ extends VBoxContainer
 
 signal changed
 
-const LABEL := "Gruppenanzahl"
-const CHOOSE_BUTTON := "Gruppen auswählen"
-const CHOOSE_BUTTON_FORMAT := "Gruppen auswählen (%d von %d)"
-const SPACER_ABOVE_BUTTON := 4
-const MEMBERS_BUTTON := "Mitglieder auswählen"
-const MEMBERS_BUTTON_FORMAT := "Mitglieder auswählen (%d von %d)"
+const ROW_SEPARATION := 8
+const CHOOSE_BUTTON := "Gruppen …"
+const CHOOSE_BUTTON_FORMAT := "Gruppen: %d von %d"
+const MEMBERS_BUTTON := "Mitglieder …"
+const MEMBERS_BUTTON_FORMAT := "Mitglieder: %d von %d"
 const MEMBERS_TITLE := "Mitglieder auswählen"
 const UNNAMED_MEMBER_FORMAT := "Mitglied %d"
-## Between the members' button and "Gruppenanzahl".
-const SPACER_BELOW_MEMBERS := 8
-const SPACER_BELOW_DIFFICULTIES := 8
 ## In a group selection: the levels that take part, if not all do. Only
 ## says what to show - the groups of the other levels are among those left
 ## out (MemoryRules.EXCLUDED_KEY), which is what the rules go by.
@@ -51,46 +47,33 @@ var _group_size: int = 0
 ## Left out one by one, whatever their level.
 var _excluded: Array = []
 var _levels_off: Array = []
-var _difficulty_spacer: Control
 var _members: Array = []  # [{"id": String, "name": String}] - the card roles
 var _excluded_members: Array = []
 
 func _init() -> void:
-	members_button = Button.new()
-	members_button.custom_minimum_size = Vector2(GroupCountPicker.WIDTH, 0)
-	members_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	members_button.pressed.connect(_open_members_dialog)
-	add_child(members_button)
-	var members_spacer := Control.new()
-	members_spacer.custom_minimum_size = Vector2(0, SPACER_BELOW_MEMBERS)
-	add_child(members_spacer)
+	add_theme_constant_override("separation", ROW_SEPARATION)
 
 	difficulty_switches = DifficultySwitches.new()
-	difficulty_switches.custom_minimum_size = Vector2(GroupCountPicker.WIDTH, 0)
 	difficulty_switches.toggled.connect(_toggle_level)
 	add_child(difficulty_switches)
-	_difficulty_spacer = Control.new()
-	_difficulty_spacer.custom_minimum_size = Vector2(0, SPACER_BELOW_DIFFICULTIES)
-	add_child(_difficulty_spacer)
-
-	var label := Label.new()
-	label.text = LABEL
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(label)
 
 	picker = GroupCountPicker.new()
 	picker.item_selected.connect(func(_index: int): changed.emit())
 	add_child(picker)
 
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, SPACER_ABOVE_BUTTON)
-	add_child(spacer)
-
+	# The finer choices, needed less often: side by side.
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", ROW_SEPARATION)
+	add_child(buttons)
 	choose_button = Button.new()
-	choose_button.custom_minimum_size = Vector2(GroupCountPicker.WIDTH, 0)
-	choose_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	choose_button.pressed.connect(_open_dialog)
-	add_child(choose_button)
+	members_button = Button.new()
+	members_button.pressed.connect(_open_members_dialog)
+	for button in [choose_button, members_button]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.size_flags_stretch_ratio = 1.0
+		button.clip_text = true  # equally wide, whatever they say
+		buttons.add_child(button)
 	_refresh()
 
 func _ready() -> void:
@@ -236,7 +219,6 @@ func _refresh() -> void:
 	var offered := _offered_levels()
 	difficulty_switches.show_levels(offered, _levels_on())
 	difficulty_switches.visible = not offered.is_empty()
-	_difficulty_spacer.visible = difficulty_switches.visible
 	var choosable := _groups_to_choose_from().size()
 	choose_button.disabled = choosable < 2
 	choose_button.text = CHOOSE_BUTTON if remaining_count() == choosable else CHOOSE_BUTTON_FORMAT % [remaining_count(), choosable]

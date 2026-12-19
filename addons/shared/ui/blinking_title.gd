@@ -15,6 +15,9 @@ class_name BlinkingTitle
 extends Control
 
 @export var font_size: int = 48
+## Kept free left and right: on a screen too narrow for font_size (an
+## upright phone) the title gets smaller instead of running off it.
+@export var side_margin: int = 20
 ## Zusätzlicher Abstand zwischen den Buchstaben-Labels (Laufweite/Tracking) -
 ## ohne das sitzen sie zu eng.
 @export var letter_spacing: int = 3
@@ -56,6 +59,23 @@ func setup(p_text: String, accent_colors: Array) -> void:
 	_accent_colors = accent_colors
 	_rebuild()
 
+func _ready() -> void:
+	get_viewport().size_changed.connect(_fit_to_screen)
+	_fit_to_screen()
+
+func _fit_to_screen() -> void:
+	if not is_inside_tree() or _letters.is_empty():
+		return
+	var full_width := 0.0
+	for letter: Label in _letters:
+		full_width += letter.get_theme_font("font").get_string_size(letter.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + letter_spacing
+	var room: float = get_viewport_rect().size.x - 2.0 * side_margin
+	var fitting := mini(font_size, floori(font_size * room / full_width))
+	for letter: Label in _letters:
+		if letter.get_theme_font_size("font_size") != fitting:
+			letter.add_theme_font_size_override("font_size", maxi(fitting, 1))
+	update_minimum_size()
+
 func _get_minimum_size() -> Vector2:
 	return _row.get_combined_minimum_size() if is_instance_valid(_row) else Vector2.ZERO
 
@@ -81,6 +101,7 @@ func _rebuild() -> void:
 		row.add_child(letter)
 		_letters.append(letter)
 	update_minimum_size()
+	_fit_to_screen()
 
 	_blink_timer = Timer.new()
 	_blink_timer.wait_time = blink_interval_seconds

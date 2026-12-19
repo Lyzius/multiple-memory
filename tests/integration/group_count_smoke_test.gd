@@ -43,7 +43,7 @@ func _run() -> bool:
 	root.add_child(box)
 	await process_frame
 	box.set_groups(MultipleMemoryRoom.groups_meta(set), set.roles.size())
-	var expected := ["6 (18 Karten)", "12 (36 Karten)", "20 (60 Karten)", "Alle 28 (84 Karten)"]
+	var expected := ["6 Gruppen (18 Karten)", "12 Gruppen (36 Karten)", "20 Gruppen (60 Karten)", "Alle 28 Gruppen (84 Karten)"]
 	if _item_texts(box.picker) != expected:
 		return _fail("28 groups of 3 must offer %s, got %s" % [expected, _item_texts(box.picker)])
 	if box.picker.selected_count() != 0 or box.group_selection() != {"mode": MemoryRules.MODE_ALL}:
@@ -64,7 +64,7 @@ func _run() -> bool:
 	dialog.apply()
 	if changes[0] != 1 or box.remaining_count() != 18:
 		return _fail("leaving 10 of 28 groups out must leave 18 and report one change")
-	if _item_texts(box.picker) != ["6 (18 Karten)", "12 (36 Karten)", "Alle 18 (54 Karten)"]:
+	if _item_texts(box.picker) != ["6 Gruppen (18 Karten)", "12 Gruppen (36 Karten)", "Alle 18 Gruppen (54 Karten)"]:
 		return _fail("the sizes must refer to the groups that are left, got %s" % [_item_texts(box.picker)])
 	var selection: Dictionary = box.group_selection()
 	if selection.get("count") != 12 or selection.get(MemoryRules.EXCLUDED_KEY, []).size() != 10:
@@ -108,7 +108,7 @@ func _run() -> bool:
 	members_dialog.apply()
 	if changes[0] != 2 or box.active_role_ids() != ["a", "c"]:
 		return _fail("leaving a member out must report one change and keep the others, got %s" % [box.active_role_ids()])
-	if not box.members_button.text.contains("2 von 3") or not _item_texts(box.picker).has("Alle 18 (36 Karten)"):
+	if not box.members_button.text.contains("2 von 3") or not _item_texts(box.picker).has("Alle 18 Gruppen (36 Karten)"):
 		return _fail("button and card counts must follow the members, got '%s' / %s" % [box.members_button.text, _item_texts(box.picker)])
 	result = MemoryRules.start_game(set, box.active_role_ids(), box.group_selection(), [1, 2], {1: "A", 2: "B"}, 7)
 	if result.has("error") or result["state"].group_size != 2 or result["state"].cards.size() != 24:
@@ -144,7 +144,7 @@ func _run() -> bool:
 	GroupExclusionDialog.open_dialog.set_included("g2", false)  # a hard one
 	GroupExclusionDialog.open_dialog.apply()
 	box.difficulty_switches.button_of(GroupDifficulty.HARD).pressed.emit()
-	if box.remaining_count() != 21 or not _item_texts(box.picker).has("Alle 21 (63 Karten)") or box.choose_button.text != GroupSelectionBox.CHOOSE_BUTTON:
+	if box.remaining_count() != 21 or not _item_texts(box.picker).has("Alle 21 Gruppen (63 Karten)") or box.choose_button.text != GroupSelectionBox.CHOOSE_BUTTON:
 		return _fail("without the hard ones 21 groups must be left, got %d / %s / %s" % [box.remaining_count(), _item_texts(box.picker), box.choose_button.text])
 	selection = box.group_selection()
 	result = MemoryRules.start_game(set, ["a", "b", "c"], selection, [1, 2], {1: "A", 2: "B"}, 7)

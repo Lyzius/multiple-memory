@@ -66,7 +66,7 @@ const SPACER_AFTER_CODE_LABEL := 8
 const SPACER_AFTER_CODE_ROW := 16
 const SPACER_AFTER_OPTIONS := 16
 const SPACER_AFTER_PLAYERS_LIST := 6
-const SPACER_AFTER_START_BUTTON := 16
+const BUTTON_GAP := 8
 
 # --- Texts ---
 const NAME_PLACEHOLDER := "Dein Name"
@@ -177,6 +177,8 @@ func setup(title_text: String, accent_colors: Array = GameColors.PLAYER_COLORS, 
 
 	_waiting_box = VBoxContainer.new()
 	_waiting_box.visible = false
+	_waiting_box.custom_minimum_size = Vector2(BOX_WIDTH, 0)
+	_waiting_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(_waiting_box)
 
 	_add_spacer(box, SPACER_BEFORE_STATUS_LABEL)
@@ -460,11 +462,7 @@ func enter_waiting_room(p_room_id: String, p_is_host: bool) -> void:
 		_start_button = Button.new()
 		_start_button.text = START_BUTTON
 		_start_button.disabled = true
-		_start_button.custom_minimum_size = Vector2(CONTROL_WIDTH, 0)
-		_start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_start_button.pressed.connect(_on_start_pressed)
-		_waiting_box.add_child(_start_button)
-		_add_spacer(_waiting_box, SPACER_AFTER_START_BUTTON)
 	else:
 		var waiting_label := Label.new()
 		waiting_label.text = WAITING_FOR_HOST
@@ -474,10 +472,13 @@ func enter_waiting_room(p_room_id: String, p_is_host: bool) -> void:
 
 	var leave_button := Button.new()
 	leave_button.text = LEAVE_BUTTON
-	leave_button.custom_minimum_size = Vector2(CONTROL_WIDTH, 0)
-	leave_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	leave_button.pressed.connect(func(): leave_requested.emit())
-	_waiting_box.add_child(leave_button)
+	if is_host:
+		_waiting_box.add_child(button_row(leave_button, _start_button))
+	else:
+		leave_button.custom_minimum_size = Vector2(CONTROL_WIDTH, 0)
+		leave_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_waiting_box.add_child(leave_button)
 
 	var seq := _seq
 	await _wait_for_loading_minimum()
@@ -487,6 +488,19 @@ func enter_waiting_room(p_room_id: String, p_is_host: bool) -> void:
 	_connect_box.visible = false
 	_waiting_box.visible = true
 	_status_label.text = ""
+
+## The way back and the way on side by side, equally wide, the latter
+## standing out - as wide as the box, also where there is more room.
+static func button_row(back: Button, go: Button) -> HBoxContainer:
+	PrimaryButton.apply(go)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", BUTTON_GAP)
+	row.custom_minimum_size = Vector2(BOX_WIDTH, 0)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for button in [back, go]:
+		button.custom_minimum_size = Vector2((BOX_WIDTH - BUTTON_GAP) / 2.0, 0)
+		row.add_child(button)
+	return row
 
 ## players: Array of {"id": int, "name": String, "color": int} in seating
 ## order. Only the local player's own name is shown in color. The start

@@ -46,23 +46,25 @@ const ICON_BUTTON_BG_HOVER := Color(0.22, 0.22, 0.22)
 ## Aufklappende Listen-Panels (z. B. Dropdown-artige Auswahllisten).
 const DROPDOWN_PANEL_BG := Color(0.13, 0.13, 0.13, 0.98)
 
-## Die 5 Spieler-/Akzentfarben, an denen die Farbauswahl in der Lobby
+## Die 6 Spieler-/Akzentfarben, an denen die Farbauswahl in der Lobby
 ## hängt (siehe ui/player_color_picker.gd) - fester Standard für alle
 ## Spiele, die dieses Paket nutzen, nicht nur Color Party. Ursprünglich
 ## Color Partys Kartenfarben (card_view.gd COLOR_MAP); hier als
 ## eigenständige, spielneutrale Palette geführt, damit ein Spiel ohne
 ## eigenes Kartenfarbkonzept (z. B. Multiple Memory) sie trotzdem für
 ## "Spieler X ist diese Farbe" verwenden kann, ohne `CardView` zu kennen.
-## Reihenfolge und Werte identisch zu Color Partys COLOR_MAP/
-## LOBBY_COLOR_NAMES.
+## Die ersten fünf in Reihenfolge und Werten wie Color Partys COLOR_MAP/
+## LOBBY_COLOR_NAMES; Orange kam dazu, damit auch sechs Spieler
+## verschiedene Farben haben.
 const PLAYER_COLORS: Array = [
 	Color(0.85, 0.2, 0.2),   # Rot
 	Color(0.2, 0.4, 0.85),   # Blau
 	Color(0.85, 0.75, 0.15), # Gelb
 	Color(0.55, 0.25, 0.75), # Lila
 	Color(0.2, 0.7, 0.35),   # Grün
+	Color(0.95, 0.5, 0.1),   # Orange
 ]
-const PLAYER_COLOR_NAMES: Array = ["Rot", "Blau", "Gelb", "Lila", "Grün"]
+const PLAYER_COLOR_NAMES: Array = ["Rot", "Blau", "Gelb", "Lila", "Grün", "Orange"]
 ## What a color picker starts on before the player has chosen anything -
 ## Gelb, as in Color Party's lobby.
 const DEFAULT_PLAYER_COLOR_INDEX := 2

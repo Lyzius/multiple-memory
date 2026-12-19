@@ -13,7 +13,8 @@ const EDIT_SETS_BUTTON := "Sets bearbeiten"
 const MEMORY_SET_LABEL := "Memory-Set"
 ## What a guest reads when the host plays only part of a set.
 const GUEST_GROUPS_FORMAT := "%s (%d Gruppen)"
-const SET_OPTION_WIDTH := 280
+## As high as the switch for the number of players next to it.
+const SET_OPTION_HEIGHT := 36
 const LOADING_TEXT := "Lädt..."
 const SET_NOT_LOADED := "Set konnte nicht geladen werden."
 const GAME_ERROR_MESSAGES := {
@@ -97,27 +98,30 @@ func _build_lobby_options(options_box: VBoxContainer, host: bool) -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	options_box.add_child(label)
 	if host:
-		_set_option = OptionButton.new()
-		_set_option.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
-		_set_option.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_set_option = _add_set_option(options_box)
 		_set_option.item_selected.connect(_on_set_selected)
-		options_box.add_child(_set_option)
-		DropdownStyle.apply(_set_option)
-
-		var group_spacer := Control.new()
-		group_spacer.custom_minimum_size = Vector2(0, LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
-		options_box.add_child(group_spacer)
 		_group_box = GroupSelectionBox.new()
-		_group_box.picker.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
-		_group_box.choose_button.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
-		_group_box.members_button.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
-		_group_box.difficulty_switches.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
 		_group_box.changed.connect(_send_config)
 		options_box.add_child(_group_box)
 	else:
 		_set_display_label = Label.new()
 		_set_display_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		options_box.add_child(_set_display_label)
+
+## The list of sets, with the distance to what follows it. A long name is
+## cut off instead of making everything wider.
+func _add_set_option(options_box: VBoxContainer) -> OptionButton:
+	var option := OptionButton.new()
+	option.custom_minimum_size = Vector2(0, SET_OPTION_HEIGHT)
+	option.fit_to_longest_item = false
+	option.clip_text = true
+	option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	options_box.add_child(option)
+	DropdownStyle.apply(option)
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, LocalSetupScreen.SPACER_AFTER_PLAYER_COUNT)
+	options_box.add_child(spacer)
+	return option
 
 ## What the host can pick: every public set the server offers, then this
 ## device's own private sets - as far as they have a complete group to
@@ -202,7 +206,7 @@ func _send_config() -> void:
 	send_lobby_config(config)
 
 # ---------------------------------------------------------------------------
-# Local setup: the set and its groups, below the players.
+# Local setup: the set and its groups, next to the players.
 # ---------------------------------------------------------------------------
 
 func _build_local_options(options_box: VBoxContainer) -> void:
@@ -211,15 +215,7 @@ func _build_local_options(options_box: VBoxContainer) -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	options_box.add_child(label)
 
-	_local_set_option = OptionButton.new()
-	_local_set_option.custom_minimum_size = Vector2(SET_OPTION_WIDTH, 0)
-	_local_set_option.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	options_box.add_child(_local_set_option)
-	DropdownStyle.apply(_local_set_option)
-
-	var group_spacer := Control.new()
-	group_spacer.custom_minimum_size = Vector2(0, LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
-	options_box.add_child(group_spacer)
+	_local_set_option = _add_set_option(options_box)
 	_local_group_box = GroupSelectionBox.new()
 	options_box.add_child(_local_group_box)
 	_local_set_option.item_selected.connect(_update_local_group_box)
