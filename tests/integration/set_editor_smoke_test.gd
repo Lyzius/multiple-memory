@@ -607,8 +607,8 @@ func _run() -> bool:
 	if (first_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty():
 		return _fail("a found picture must be in its cell")
 	var second_filled: Node = editor._groups_box.get_child(1)
-	if not editor._picture_button(second_filled.get_child(image_column)).tooltip_text.contains("nichts"):
-		return _fail("a picture not found must leave its search term in the cell's tooltip")
+	if not (second_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty():
+		return _fail("a picture not found must leave its cell empty")
 
 	# --- An answer naming a group the form has completes that group's
 	# empty fields, and leaves what is filled in as it is ---

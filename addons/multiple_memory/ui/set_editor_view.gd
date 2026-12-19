@@ -92,7 +92,7 @@ const MEMBER_COUNT_FORMATS := ["%d Mitglied", "%d Mitglieder"]
 const GROUP_COUNT_FORMATS := ["%d Gruppe", "%d Gruppen"]
 const SPACER_BEFORE_COUNT := 4
 ## Filling the groups with the help of an AI chat (AiFillDialog).
-const AI_FILL_BUTTON := "Mit KI füllen"
+const AI_FILL_BUTTON := "Mithilfe von KI füllen"
 const AI_ERRORS := {
 	AiSetPrompt.ERROR_NO_JSON: "In der Zwischenablage ist keine passende Antwort - bitte die Antwort des Chats komplett kopieren.",
 	AiSetPrompt.ERROR_NO_GROUPS: "Die Antwort enthält keine Gruppen.",
@@ -275,7 +275,6 @@ func build_ui(title_text: String) -> void:
 	group_buttons.add_child(add_group_button)
 	var ai_button := Button.new()
 	ai_button.text = AI_FILL_BUTTON
-	ai_button.tooltip_text = "Gruppen mit einem KI-Chat erstellen, Bilder von Wikimedia Commons"
 	ai_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
 	ai_button.pressed.connect(_open_ai_dialog)
 	group_buttons.add_child(ai_button)
@@ -1316,7 +1315,7 @@ func _row_is_empty(row: Node) -> bool:
 	return true
 
 ## One picture after another, each into its cell as soon as it is there.
-## A term without a picture leaves its cell empty, the term in its tooltip.
+## A term without a picture leaves its cell empty.
 func _load_pictures(pending: Array) -> void:
 	if pending.is_empty():
 		return
@@ -1339,8 +1338,6 @@ func _load_pictures(pending: Array) -> void:
 		if result.has("image"):
 			_set_cell_picture(cell, result["image"])
 			found += 1
-		else:
-			_picture_button(cell).tooltip_text = "Kein Bild gefunden für: %s" % term
 	_status_label.text = "%s %d von %d Bildern gefunden." % [_fill_summary, found, pending.size()]
 	if found < pending.size():
 		_status_label.text += " Die übrigen über „+“ wählen."

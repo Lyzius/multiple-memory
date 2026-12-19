@@ -1,4 +1,4 @@
-## "Mit KI füllen": fills the set editor's groups with the help of any AI
+## "Mithilfe von KI füllen": fills the set editor's groups with the help of any AI
 ## chat, in three steps the dialog explains - copy a prompt, let a chat
 ## answer it, paste the answer. The dialog only collects the topic, the
 ## number of groups and an optional contact for Wikimedia; what the
@@ -15,9 +15,8 @@ signal paste_requested()
 ## The contact for Wikimedia was changed.
 signal contact_changed(contact: String)
 
-const TITLE := "Mit KI füllen"
-const STEPS := "1. Thema und Anzahl eingeben (oder „Alle“, wenn es eine feste Menge gibt, z. B. die EU-Länder), dann „Prompt kopieren“.\n2. In einen KI-Chat einfügen (Claude, ChatGPT, Gemini, ...) und dessen Antwort komplett kopieren.\n3. „Antwort einfügen“: Die Gruppen kommen in die Liste, die Bilder von Wikimedia Commons."
-const CONTACT_HINT := "Ohne Kontakt erlaubt Wikimedia nur wenige Bilder pro Minute - mit einer E-Mail-Adresse oder Webseite geht es viel schneller. Sie wird nur an Wikimedia geschickt."
+const TITLE := "Mithilfe von KI füllen"
+const STEPS := "Prompt kopieren, in einen KI-Chat einfügen, dessen Antwort kopieren und hier einfügen."
 const DEFAULT_COUNT := 15
 const WIDTH := 520
 const COUNT_WIDTH := 80
@@ -31,7 +30,7 @@ static var open_dialog: AiFillDialog
 
 var _topic_edit: LineEdit
 var _count_spin: SpinBox
-var _all_check: CheckBox
+var _all_check: Button
 var _contact_edit: LineEdit
 var _status_label: Label
 var _copy_button: Button
@@ -101,7 +100,7 @@ func _build(topic_text: String, contact: String) -> void:
 	topic_row.add_theme_constant_override("separation", 8)
 	content.add_child(topic_row)
 	_topic_edit = LineEdit.new()
-	_topic_edit.placeholder_text = "Thema, z. B. heimische Bäume"
+	_topic_edit.placeholder_text = "Thema, z. B. Bäume"
 	_topic_edit.text = topic_text
 	_topic_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_topic_edit.text_changed.connect(func(_text: String): _update_copy_enabled())
@@ -111,14 +110,22 @@ func _build(topic_text: String, contact: String) -> void:
 	_count_spin.max_value = AiSetPrompt.MAX_COUNT
 	_count_spin.value = DEFAULT_COUNT
 	_count_spin.custom_minimum_size.x = COUNT_WIDTH
-	_count_spin.tooltip_text = "Wie viele Gruppen die KI erstellen soll"
 	topic_row.add_child(_count_spin)
 	var count_label := Label.new()
 	count_label.text = "Gruppen"
 	topic_row.add_child(count_label)
-	_all_check = CheckBox.new()
-	_all_check.text = "Alle"
-	_all_check.tooltip_text = "Alle Gruppen, die es zum Thema gibt - für feste Mengen wie die EU-Länder"
+	# "Alle": every group there is on the topic - for fixed sets such as
+	# the EU countries. A toggle button, plainly visible as on or off.
+	_all_check = DialogButton.create("Alle")
+	_all_check.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_all_check.toggle_mode = true
+	for state_name in ["pressed", "hover_pressed"]:
+		var on_style: StyleBoxFlat = (_all_check.get_theme_stylebox("pressed") as StyleBoxFlat).duplicate()
+		on_style.bg_color = GameColors.TAB_PILL_BG if state_name == "pressed" else GameColors.TAB_PILL_BG_HOVER
+		_all_check.add_theme_stylebox_override(state_name, on_style)
+	# Switched on it looks like the chosen side of the editor's toggles.
+	for font_state in ["font_pressed_color", "font_hover_pressed_color"]:
+		_all_check.add_theme_color_override(font_state, GameColors.TAB_ACTIVE_FONT_COLOR)
 	_all_check.toggled.connect(func(on: bool): _count_spin.editable = not on)
 	topic_row.add_child(_all_check)
 
@@ -141,11 +148,10 @@ func _build(topic_text: String, contact: String) -> void:
 	content.add_child(_status_label)
 
 	_contact_edit = LineEdit.new()
-	_contact_edit.placeholder_text = "Kontakt für Wikimedia (optional)"
+	_contact_edit.placeholder_text = "E-Mail für schnellere Bildsuche (optional)"
 	_contact_edit.text = contact
 	_contact_edit.text_changed.connect(func(text: String): contact_changed.emit(text.strip_edges()))
 	content.add_child(_contact_edit)
-	content.add_child(_hint(CONTACT_HINT))
 	_update_copy_enabled()
 
 func _hint(text: String) -> Label:
