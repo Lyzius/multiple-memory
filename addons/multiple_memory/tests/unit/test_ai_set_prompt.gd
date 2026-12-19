@@ -32,6 +32,13 @@ func test_prompt_for_all_groups_and_for_completing_unfinished_ones(t) -> void:
 	t.expect_true(prompt.contains("{\"Baum\":\"Birke\",\"Blatt\":\"\",\"Merkmal\":\"\"}"), "an unfinished group shows what it has and what is missing")
 	t.expect_true(prompt.contains("{\"Baum\":\"Linde\",\"Merkmal\":\"Herzblätter\"}"), "a picture that is there is not asked for")
 
+func test_prompt_names_each_member_once_and_can_ask_for_no_new_groups(t) -> void:
+	var prompt := AiSetPrompt.build("EU-Länder", AiSetPrompt.NONE, TREES, true, [], [["Birke", false, ""]])
+	t.expect_true(prompt.contains("- \"Merkmal\": ein Text\n"), "a named member is named once, as its key")
+	t.expect_true(not prompt.contains("(Merkmal)") and not prompt.contains("(Blatt)"), "no member's name repeated after its description")
+	t.expect_true(prompt.contains("Erstelle keine neuen Gruppen"), "NONE asks only for completing")
+	t.expect_true(not prompt.contains("neue Gruppen zu diesem Thema"), "NONE names no number")
+
 func test_parses_an_answer_wrapped_in_prose_and_a_code_block(t) -> void:
 	var answer := "Gern! Hier ist das JSON:\n```json\n{\"gruppen\": [{\"Baum\": \"Eiche\", \"Blatt\": \"Quercus robur leaf\", \"Merkmal\": \"Eicheln\"}, {\"baum\": \" Birke \", \"BLATT\": \"Betula pendula leaf\"}]}\n```\nViel Spaß!"
 	var parsed := AiSetPrompt.parse(answer, TREES, true)
@@ -56,6 +63,22 @@ func test_wikimedia_takes_the_first_result_that_is_a_picture(t) -> void:
 	t.expect_eq(WikimediaImages.pick_thumbnail(response), {"url": "https://x/second.png", "mime": "image/png"}, "search order counts, documents are skipped, a drawing's PNG thumbnail is fine")
 	t.expect_eq(WikimediaImages.pick_thumbnail({}), {}, "no results, no picture")
 	t.expect_true(WikimediaImages.search_url("flag of Norway").contains("gsrsearch=flag%20of%20Norway"), "the term must be URL-encoded")
+
+func test_wikimedia_looks_up_file_names_without_searching(t) -> void:
+	t.expect_true(WikimediaImages.is_file_name("Flag of Sweden.svg") and WikimediaImages.is_file_name(" x.JPG "), "terms with a picture file's ending are file names")
+	t.expect_true(not WikimediaImages.is_file_name("Quercus robur leaf"), "a search term is none")
+	var url := WikimediaImages.titles_url(["Flag of Sweden.svg", "Flag of Norway.svg"])
+	t.expect_true(url.contains("titles=File%3AFlag%20of%20Sweden.svg%7CFile%3AFlag%20of%20Norway.svg") and not url.contains("gsrsearch"), "many files in one lookup, no search")
+	t.expect_true(url.contains("origin=%2A"), "the web version's browser must be allowed to read the answer")
+	var response := {"query": {
+		"normalized": [{"from": "File:flag of Sweden.svg", "to": "File:Flag of Sweden.svg"}],
+		"redirects": [{"from": "File:Flag of Sweden.svg", "to": "File:Flag of Sweden (official).svg"}],
+		"pages": [
+			{"title": "File:Flag of Sweden (official).svg", "imageinfo": [{"mime": "image/svg+xml", "thumbmime": "image/png", "thumburl": "https://x/se.png"}]},
+			{"title": "File:Nowhere.svg", "missing": true},
+		]}}
+	t.expect_eq(WikimediaImages.pick_file(response, "flag of Sweden.svg"), {"url": "https://x/se.png", "mime": "image/png"}, "corrected spelling and redirects are followed")
+	t.expect_eq(WikimediaImages.pick_file(response, "Nowhere.svg"), {}, "a missing file has no picture")
 
 func test_wikimedia_user_agent_carries_the_contact_only_if_given(t) -> void:
 	var images := WikimediaImages.new()

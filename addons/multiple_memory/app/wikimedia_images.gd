@@ -10,6 +10,11 @@
 ## asks to slow down (HTTP 429/503, or an error answer), this waits as long
 ## as it says - or at least RETRY_DELAYS - and asks again.
 ##
+## Commons' full-text search is often "too busy" for a while. A term that
+## is a file name ("Flag of Sweden.svg") is therefore looked up directly by
+## its title, without the search - many at once (prefetch) - and only
+## terms that are not, or whose file does not exist, are searched.
+##
 ## A Node, as each request is an HTTPRequest child for its time.
 class_name WikimediaImages
 extends Node
@@ -30,8 +35,13 @@ const TIMEOUT_SECONDS := 20.0
 const PICTURE_MIMES := ["image/jpeg", "image/png", "image/webp", "image/svg+xml", "image/tiff", "image/gif"]
 
 ## Pauses before asking again, in seconds, when Commons asks to slow down
-## without saying for how long - at least five, then doubling.
-const RETRY_DELAYS := [5.0, 10.0, 20.0, 40.0]
+## without saying for how long - at least five, then longer; a busy search
+## often takes a few minutes to free up again.
+const RETRY_DELAYS := [5.0, 10.0, 20.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0]
+## File names looked up in one request.
+const TITLES_PER_REQUEST := 50
+## Endings of terms that are file names.
+const FILE_ENDINGS := ["svg", "png", "jpg", "jpeg", "gif", "webp", "tif", "tiff"]
 ## Longest pause accepted from a Retry-After header.
 const MAX_RETRY_AFTER := 120.0
 
@@ -41,26 +51,46 @@ var contact: String = ""
 
 ## term -> result, for this run: the same term is never asked twice.
 var _cache: Dictionary = {}
+## File-name term -> its thumbnail {"url", "mime"}, or {} if there is no
+## such file - from looking the names up (prefetch).
+var _files: Dictionary = {}
 ## Whether a request is on its way - the next one waits for it.
 var _busy := false
 
 const ERROR_NOT_FOUND := "image_not_found"
 const ERROR_NETWORK := "image_download_failed"
 
+static func is_file_name(term: String) -> bool:
+	return term.strip_edges().get_extension().to_lower() in FILE_ENDINGS
+
 ## The search request for a term.
 static func search_url(term: String) -> String:
-	var params := {
-		"action": "query",
-		"format": "json",
-		"formatversion": "2",
+	return _api_url({
 		"generator": "search",
 		"gsrnamespace": "6",
 		"gsrlimit": str(CANDIDATES),
 		"gsrsearch": term.strip_edges(),
+	})
+
+## The request looking up files by name, without the search.
+static func titles_url(file_names: Array) -> String:
+	var titles: PackedStringArray = []
+	for file_name in file_names:
+		titles.append("File:" + str(file_name).strip_edges())
+	return _api_url({"titles": "|".join(titles), "redirects": "1"})
+
+static func _api_url(query: Dictionary) -> String:
+	var params := {
+		"action": "query",
+		"format": "json",
+		"formatversion": "2",
+		# Lets a browser read the answer (the web version).
+		"origin": "*",
 		"prop": "imageinfo",
 		"iiprop": "url|mime|thumbmime",
 		"iiurlwidth": str(THUMB_WIDTH),
 	}
+	params.merge(query)
 	var parts: PackedStringArray = []
 	for key in params:
 		parts.append("%s=%s" % [key, str(params[key]).uri_encode()])
@@ -78,17 +108,55 @@ static func pick_thumbnail(response: Dictionary) -> Dictionary:
 	var sorted := pages.duplicate()
 	sorted.sort_custom(func(a, b): return int(a.get("index", 0)) < int(b.get("index", 0)))
 	for page in sorted:
-		var infos: Array = page.get("imageinfo", [])
-		if infos.is_empty():
-			continue
-		var info: Dictionary = infos[0]
-		var thumb_mime := str(info.get("thumbmime", ""))
-		if not PICTURE_MIMES.has(str(info.get("mime", ""))) or not thumb_mime in ["image/jpeg", "image/png", "image/webp"]:
-			continue
-		if str(info.get("thumburl", "")) == "":
-			continue
-		return {"url": info["thumburl"], "mime": thumb_mime}
+		var thumb := _thumb_of(page)
+		if not thumb.is_empty():
+			return thumb
 	return {}
+
+## The thumbnail of the file looked up for file_name (titles_url), or {}
+## if there is no such file or it is no picture. Follows the names Commons
+## corrected (spelling, redirects).
+static func pick_file(response: Dictionary, file_name: String) -> Dictionary:
+	var query: Dictionary = response.get("query", {})
+	var title := "File:" + file_name.strip_edges()
+	for key in ["normalized", "redirects"]:
+		for change in query.get(key, []):
+			if str(change.get("from", "")) == title:
+				title = str(change.get("to", title))
+	for page in query.get("pages", []):
+		if str(page.get("title", "")) == title:
+			return _thumb_of(page)
+	return {}
+
+static func _thumb_of(page: Dictionary) -> Dictionary:
+	var infos: Array = page.get("imageinfo", [])
+	if infos.is_empty():
+		return {}
+	var info: Dictionary = infos[0]
+	var thumb_mime := str(info.get("thumbmime", ""))
+	if not PICTURE_MIMES.has(str(info.get("mime", ""))) or not thumb_mime in ["image/jpeg", "image/png", "image/webp"]:
+		return {}
+	if str(info.get("thumburl", "")) == "":
+		return {}
+	return {"url": info["thumburl"], "mime": thumb_mime}
+
+## Looks up all terms that are file names, TITLES_PER_REQUEST at a time, so
+## fetching them needs no search. Optional - fetch looks a single one up
+## itself.
+func prefetch(terms: Array) -> void:
+	var names: Array = []
+	for term in terms:
+		var name := str(term).strip_edges()
+		if is_file_name(name) and not _files.has(name) and not names.has(name):
+			names.append(name)
+	for start in range(0, names.size(), TITLES_PER_REQUEST):
+		var chunk := names.slice(start, start + TITLES_PER_REQUEST)
+		var body := await _download(titles_url(chunk), true)
+		var parsed = JSON.parse_string(body.get_string_from_utf8()) if not body.is_empty() else null
+		if not parsed is Dictionary:
+			continue
+		for name in chunk:
+			_files[name] = pick_file(parsed, name)
 
 ## {"image": {"format", "data"}} or {"error": ERROR_* / ContentImages'}.
 func fetch(term: String) -> Dictionary:
@@ -103,11 +171,19 @@ func fetch(term: String) -> Dictionary:
 	return result
 
 func _fetch_uncached(term: String) -> Dictionary:
-	var search := await _download(search_url(term), true)
-	var parsed = JSON.parse_string(search.get_string_from_utf8()) if not search.is_empty() else null
-	if not parsed is Dictionary:
-		return {"error": ERROR_NETWORK}
-	var thumb := pick_thumbnail(parsed)
+	var thumb: Dictionary = {}
+	if is_file_name(term):
+		if not _files.has(term):
+			await prefetch([term])
+		thumb = _files.get(term, {})
+	if thumb.is_empty():
+		# Not a file name, or no such file: search, a file name without its
+		# ending.
+		var search := await _download(search_url(term.get_basename() if is_file_name(term) else term), true)
+		var parsed = JSON.parse_string(search.get_string_from_utf8()) if not search.is_empty() else null
+		if not parsed is Dictionary:
+			return {"error": ERROR_NETWORK}
+		thumb = pick_thumbnail(parsed)
 	if thumb.is_empty():
 		return {"error": ERROR_NOT_FOUND}
 	var bytes := await _download(thumb["url"], false)

@@ -16,7 +16,9 @@ const ANSWER_KEY := "gruppen"
 const ANSWER_KEY_ALIASES := ["gruppen", "groups", "Gruppen", "Groups"]
 const MAX_COUNT := 100
 ## count for "all groups there are on the topic".
-const ALL := 0
+const ALL := -1
+## count for "no new groups" - only complete the unfinished ones.
+const NONE := 0
 ## Kept short: a card has little room.
 const TEXT_LENGTH_HINT := 30
 
@@ -50,7 +52,8 @@ static func member_keys(columns: Array, first_is_name: bool) -> Array:
 ## already has complete, so the answer brings new ones. incomplete: the
 ## groups with something missing, one entry per column each - a text, or
 ## for a picture member whether it has its picture - so the answer brings
-## them back complete. count: new groups wanted; ALL (0) for all there are
+## them back complete. count: new groups wanted; ALL for all there are
+## on the topic, NONE for only completing the unfinished ones - nothing
 ## on the topic.
 static func build(topic: String, count: int, columns: Array, first_is_name: bool, existing_names: Array = [], incomplete: Array = []) -> String:
 	var keys := member_keys(columns, first_is_name)
@@ -58,7 +61,9 @@ static func build(topic: String, count: int, columns: Array, first_is_name: bool
 	lines.append("Ich erstelle ein Memory-Spiel mit Gruppen statt Paaren: Jede Gruppe besteht aus mehreren Karten, die inhaltlich zusammengehören, und wer alle Karten einer Gruppe aufdeckt, hat sie gefunden.")
 	lines.append("")
 	lines.append("Thema: %s" % topic.strip_edges())
-	if count == ALL:
+	if count == NONE:
+		lines.append("Erstelle keine neuen Gruppen, sondern ergänze nur die unten genannten unvollständigen Gruppen.")
+	elif count == ALL:
 		lines.append("Erstelle alle Gruppen, die es zu diesem Thema gibt - die vollständige Liste, keine Auswahl (höchstens %d)." % MAX_COUNT)
 	else:
 		lines.append("Erstelle genau %d neue Gruppen zu diesem Thema." % clampi(count, 1, MAX_COUNT))
@@ -71,7 +76,7 @@ static func build(topic: String, count: int, columns: Array, first_is_name: bool
 	lines.append("- Alle Angaben müssen sachlich stimmen.")
 	lines.append("- Die Gruppen sollen sich deutlich voneinander unterscheiden, damit man sie beim Spielen auseinanderhalten kann.")
 	lines.append("- Texte auf Deutsch und kurz, möglichst unter %d Zeichen." % TEXT_LENGTH_HINT)
-	lines.append("- Bild-Suchbegriffe so genau, dass das erste Suchergebnis auf Wikimedia Commons passt: am besten der wissenschaftliche oder englische Name plus das Gesuchte, z. B. \"Quercus robur leaf\". Gibt es dafür eine bekannte Datei auf Wikimedia Commons (Flaggen, Wappen, Karten), nimm deren Dateinamen, z. B. \"Flag of Sweden.svg\". Nur der Suchbegriff, kein Satz.")
+	lines.append("- Bilder: Kennst du den genauen Dateinamen einer passenden Datei auf Wikimedia Commons sicher, gib ihn an, z. B. \"Flag of Sweden.svg\" - das ist am zuverlässigsten. Sonst einen Suchbegriff, so genau, dass das erste Suchergebnis passt: am besten der wissenschaftliche oder englische Name plus das Gesuchte, z. B. \"Quercus robur leaf\". Kein Satz.")
 	var names: PackedStringArray = []
 	for name in existing_names:
 		if str(name).strip_edges() != "":
@@ -99,13 +104,13 @@ static func build(topic: String, count: int, columns: Array, first_is_name: bool
 	lines.append(JSON.stringify({ANSWER_KEY: [example]}, "", false))
 	return "\n".join(lines)
 
+## What a field holds - its key already is the member's name.
 static func _describe(column: Dictionary, is_name: bool) -> String:
-	var label: String = str(column.get("name", "")).strip_edges()
 	if is_name:
-		return "der Name der Gruppe (Text)" + (" - %s" % label if label != "" else "")
+		return "der Name der Gruppe (Text)"
 	if column["type"] == ContentRole.TYPE_IMAGE:
-		return "ein Bild" + (" (%s)" % label if label != "" else "") + " - gib dafür einen Suchbegriff für Wikimedia Commons an"
-	return "ein Text" + (" (%s)" % label if label != "" else "")
+		return "ein Bild - Dateiname oder Suchbegriff auf Wikimedia Commons"
+	return "ein Text"
 
 ## Reads a chat's answer: {"groups": [[value per column, in column order]]}
 ## or {"error": ERROR_*}. Tolerates what chats add around the JSON - prose,

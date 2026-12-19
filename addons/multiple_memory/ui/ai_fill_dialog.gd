@@ -8,8 +8,8 @@
 class_name AiFillDialog
 extends Control
 
-## "Prompt kopieren": the number of groups as entered - or
-## AiSetPrompt.ALL when "Alle" is on.
+## "Prompt kopieren": the number of new groups as entered (0: only
+## complete the unfinished ones) - or AiSetPrompt.ALL when "Alle" is on.
 signal copy_requested(count: int)
 ## "Antwort einfügen".
 signal paste_requested()
@@ -24,6 +24,7 @@ const COUNT_WIDTH := 80
 const MARGIN := 28
 ## Between the dialog's parts.
 const SEPARATION := 20
+const NOTHING_TO_DO := "Keine Gruppe hat leere Felder - gib an, wie viele neue Gruppen die KI erstellen soll."
 const NO_NAME := "Gib dem Set zuerst oben einen Namen - er ist das Thema für die KI."
 const CONTACT_LABEL := "E-Mail-Adresse für Wikimedia (optional)"
 const FOLDED := "▸ "
@@ -38,6 +39,8 @@ const DIM_COLOR := Color(0, 0, 0, 0.5)
 static var open_dialog: AiFillDialog
 
 var _topic := ""
+## Groups with empty fields the chat could complete.
+var _incomplete := 0
 var _count_spin: SpinBox
 var _all_check: Button
 var _contact_edit: LineEdit
@@ -45,10 +48,13 @@ var _status_label: Label
 var _copy_button: Button
 var _paste_button: Button
 
-static func open(anchor: Node, topic: String, contact: String) -> AiFillDialog:
+## incomplete: how many groups have empty fields - with some, no new
+## groups are asked for at first, only those completed.
+static func open(anchor: Node, topic: String, contact: String, incomplete: int = 0) -> AiFillDialog:
 	if is_instance_valid(open_dialog):
 		open_dialog.close()
 	var dialog := AiFillDialog.new()
+	dialog._incomplete = incomplete
 	dialog._build(topic, contact)
 	anchor.get_window().add_child(dialog)
 	open_dialog = dialog
@@ -112,12 +118,13 @@ func _build(topic_text: String, contact: String) -> void:
 	count_row.add_theme_constant_override("separation", 10)
 	content.add_child(count_row)
 	var count_label := Label.new()
-	count_label.text = "Anzahl Gruppen"
+	count_label.text = "Neue Gruppen"
 	count_row.add_child(count_label)
 	_count_spin = SpinBox.new()
-	_count_spin.min_value = 1
+	_count_spin.min_value = AiSetPrompt.NONE
 	_count_spin.max_value = AiSetPrompt.MAX_COUNT
-	_count_spin.value = DEFAULT_COUNT
+	_count_spin.value = AiSetPrompt.NONE if _incomplete > 0 else DEFAULT_COUNT
+	_count_spin.value_changed.connect(func(_value: float): _update_copy_enabled())
 	_count_spin.custom_minimum_size.x = COUNT_WIDTH
 	count_row.add_child(_count_spin)
 	# "Alle": every group there is on the topic - for fixed sets such as
@@ -132,7 +139,9 @@ func _build(topic_text: String, contact: String) -> void:
 	# Switched on it looks like the chosen side of the editor's toggles.
 	for font_state in ["font_pressed_color", "font_hover_pressed_color"]:
 		_all_check.add_theme_color_override(font_state, GameColors.TAB_ACTIVE_FONT_COLOR)
-	_all_check.toggled.connect(func(on: bool): _count_spin.editable = not on)
+	_all_check.toggled.connect(func(on: bool):
+		_count_spin.editable = not on
+		_update_copy_enabled())
 	count_row.add_child(_all_check)
 
 	var buttons := HBoxContainer.new()
@@ -184,9 +193,16 @@ func _hint(text: String) -> Label:
 	return label
 
 func _update_copy_enabled() -> void:
-	_copy_button.disabled = _topic == ""
+	if _copy_button == null or _status_label == null:
+		return
+	var problem := ""
 	if _topic == "":
-		set_status(NO_NAME)
+		problem = NO_NAME
+	elif count() == AiSetPrompt.NONE and _incomplete == 0:
+		problem = NOTHING_TO_DO
+	_copy_button.disabled = problem != ""
+	if problem != "" or _status_label.text in [NO_NAME, NOTHING_TO_DO]:
+		set_status(problem)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):

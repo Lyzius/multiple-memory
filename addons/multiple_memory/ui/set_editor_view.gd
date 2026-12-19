@@ -1212,11 +1212,11 @@ func _save_password(password: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _open_ai_dialog() -> void:
-	var dialog := AiFillDialog.open(self, _name_edit.text.strip_edges(), _load_setting("wikimedia", "contact"))
+	var known := _known_groups()
+	var dialog := AiFillDialog.open(self, _name_edit.text.strip_edges(), _load_setting("wikimedia", "contact"), known["incomplete"].size())
 	dialog.copy_requested.connect(func(count: int):
-		var known := _known_groups()
-		DisplayServer.clipboard_set(AiSetPrompt.build(dialog.topic(), count, _columns, _first_is_name, known["complete"], known["incomplete"]))
-		dialog.set_status("Prompt kopiert - jetzt in einen KI-Chat einfügen."))
+		var groups_now := _known_groups()
+		DisplayServer.clipboard_set(AiSetPrompt.build(dialog.topic(), count, _columns, _first_is_name, groups_now["complete"], groups_now["incomplete"])))
 	dialog.paste_requested.connect(func():
 		var error := fill_from_answer(DisplayServer.clipboard_get())
 		if error == "":
@@ -1321,6 +1321,15 @@ func _load_pictures(pending: Array) -> void:
 		return
 	var generation := _fill_generation
 	_wikimedia.contact = _load_setting("wikimedia", "contact")
+	if not image_fetcher.is_valid():
+		# Pictures given by file name all at once, before the one by one.
+		_status_label.text = "Bilder von Wikimedia: 0 von %d ..." % pending.size()
+		var terms: Array = []
+		for item in pending:
+			terms.append(item["term"])
+		await _wikimedia.prefetch(terms)
+		if generation != _fill_generation:
+			return
 	var found := 0
 	for k in range(pending.size()):
 		_status_label.text = "Bilder von Wikimedia: %d von %d ..." % [k + 1, pending.size()]
