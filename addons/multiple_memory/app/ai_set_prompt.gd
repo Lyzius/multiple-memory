@@ -15,6 +15,8 @@ const ANSWER_KEY := "gruppen"
 ## Also accepted as the answer's list of groups.
 const ANSWER_KEY_ALIASES := ["gruppen", "groups", "Gruppen", "Groups"]
 const MAX_COUNT := 100
+## count for "all groups there are on the topic".
+const ALL := 0
 ## Kept short: a card has little room.
 const TEXT_LENGTH_HINT := 30
 
@@ -45,14 +47,21 @@ static func member_keys(columns: Array, first_is_name: bool) -> Array:
 	return keys
 
 ## The prompt to paste into an AI chat. existing_names: the groups the set
-## already has, so the answer brings new ones.
-static func build(topic: String, count: int, columns: Array, first_is_name: bool, existing_names: Array = []) -> String:
+## already has complete, so the answer brings new ones. incomplete: the
+## groups with something missing, one entry per column each - a text, or
+## for a picture member whether it has its picture - so the answer brings
+## them back complete. count: new groups wanted; ALL (0) for all there are
+## on the topic.
+static func build(topic: String, count: int, columns: Array, first_is_name: bool, existing_names: Array = [], incomplete: Array = []) -> String:
 	var keys := member_keys(columns, first_is_name)
 	var lines: PackedStringArray = []
 	lines.append("Ich erstelle ein Memory-Spiel mit Gruppen statt Paaren: Jede Gruppe besteht aus mehreren Karten, die inhaltlich zusammengehören, und wer alle Karten einer Gruppe aufdeckt, hat sie gefunden.")
 	lines.append("")
 	lines.append("Thema: %s" % topic.strip_edges())
-	lines.append("Erstelle genau %d Gruppen zu diesem Thema." % clampi(count, 1, MAX_COUNT))
+	if count == ALL:
+		lines.append("Erstelle alle Gruppen, die es zu diesem Thema gibt - die vollständige Liste, keine Auswahl (höchstens %d)." % MAX_COUNT)
+	else:
+		lines.append("Erstelle genau %d neue Gruppen zu diesem Thema." % clampi(count, 1, MAX_COUNT))
 	lines.append("")
 	lines.append("Jede Gruppe hat diese Felder:")
 	for i in range(columns.size()):
@@ -68,7 +77,19 @@ static func build(topic: String, count: int, columns: Array, first_is_name: bool
 		if str(name).strip_edges() != "":
 			names.append(str(name).strip_edges())
 	if not names.is_empty():
-		lines.append("- Diese Gruppen gibt es schon, lass sie weg: %s" % ", ".join(names))
+		lines.append("- Diese Gruppen gibt es schon vollständig, lass sie weg: %s" % ", ".join(names))
+	if not incomplete.is_empty():
+		lines.append("- Diese Gruppen gibt es schon, aber unvollständig. Gib sie ebenfalls zurück, fülle die leeren Felder aus und lass die vorhandenen Angaben genau so, wie sie sind:")
+		for values in incomplete:
+			var known := {}
+			for i in range(mini(keys.size(), values.size())):
+				# A picture that is there already needs nothing from the chat.
+				if columns[i]["type"] == ContentRole.TYPE_IMAGE:
+					if not values[i]:
+						known[keys[i]] = ""
+				else:
+					known[keys[i]] = str(values[i])
+			lines.append("  " + JSON.stringify(known, "", false))
 	lines.append("")
 	lines.append("Antworte nur mit JSON in genau dieser Form, ohne Erklärungen davor oder danach:")
 	var example := {}

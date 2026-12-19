@@ -7,7 +7,8 @@
 class_name AiFillDialog
 extends Control
 
-## "Prompt kopieren": topic and number of groups as entered.
+## "Prompt kopieren": topic and number of groups as entered - or
+## AiSetPrompt.ALL when "Alle" is ticked.
 signal copy_requested(topic: String, count: int)
 ## "Antwort einfügen".
 signal paste_requested()
@@ -15,7 +16,7 @@ signal paste_requested()
 signal contact_changed(contact: String)
 
 const TITLE := "Mit KI füllen"
-const STEPS := "1. Thema und Anzahl eingeben, dann „Prompt kopieren“.\n2. In einen KI-Chat einfügen (Claude, ChatGPT, Gemini, ...) und dessen Antwort komplett kopieren.\n3. „Antwort einfügen“: Die Gruppen kommen in die Liste, die Bilder von Wikimedia Commons."
+const STEPS := "1. Thema und Anzahl eingeben (oder „Alle“, wenn es eine feste Menge gibt, z. B. die EU-Länder), dann „Prompt kopieren“.\n2. In einen KI-Chat einfügen (Claude, ChatGPT, Gemini, ...) und dessen Antwort komplett kopieren.\n3. „Antwort einfügen“: Die Gruppen kommen in die Liste, die Bilder von Wikimedia Commons."
 const CONTACT_HINT := "Ohne Kontakt erlaubt Wikimedia nur wenige Bilder pro Minute - mit einer E-Mail-Adresse oder Webseite geht es viel schneller. Sie wird nur an Wikimedia geschickt."
 const DEFAULT_COUNT := 15
 const WIDTH := 520
@@ -30,6 +31,7 @@ static var open_dialog: AiFillDialog
 
 var _topic_edit: LineEdit
 var _count_spin: SpinBox
+var _all_check: CheckBox
 var _contact_edit: LineEdit
 var _status_label: Label
 var _copy_button: Button
@@ -49,7 +51,7 @@ func topic() -> String:
 	return _topic_edit.text.strip_edges()
 
 func count() -> int:
-	return int(_count_spin.value)
+	return AiSetPrompt.ALL if _all_check.button_pressed else int(_count_spin.value)
 
 func set_status(text: String) -> void:
 	_status_label.text = text
@@ -114,6 +116,11 @@ func _build(topic_text: String, contact: String) -> void:
 	var count_label := Label.new()
 	count_label.text = "Gruppen"
 	topic_row.add_child(count_label)
+	_all_check = CheckBox.new()
+	_all_check.text = "Alle"
+	_all_check.tooltip_text = "Alle Gruppen, die es zum Thema gibt - für feste Mengen wie die EU-Länder"
+	_all_check.toggled.connect(func(on: bool): _count_spin.editable = not on)
+	topic_row.add_child(_all_check)
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)

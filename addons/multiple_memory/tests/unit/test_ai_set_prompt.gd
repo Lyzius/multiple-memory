@@ -20,9 +20,17 @@ func test_member_keys_use_names_and_fill_in_unnamed_ones(t) -> void:
 
 func test_prompt_names_members_count_topic_and_existing_groups(t) -> void:
 	var prompt := AiSetPrompt.build("heimische Bäume", 12, TREES, true, ["Eiche", " "])
-	for part in ["heimische Bäume", "genau 12 Gruppen", "\"Baum\": der Name der Gruppe", "\"Blatt\": ein Bild", "Wikimedia Commons", "\"Merkmal\": ein Text", "lass sie weg: Eiche", "{\"gruppen\":[{\"Baum\":\"...\",\"Blatt\":\"...\",\"Merkmal\":\"...\"}]}"]:
+	for part in ["heimische Bäume", "genau 12 neue Gruppen", "\"Baum\": der Name der Gruppe", "\"Blatt\": ein Bild", "Wikimedia Commons", "\"Merkmal\": ein Text", "vollständig, lass sie weg: Eiche", "{\"gruppen\":[{\"Baum\":\"...\",\"Blatt\":\"...\",\"Merkmal\":\"...\"}]}"]:
 		t.expect_true(prompt.contains(part), "the prompt must contain '%s'" % part)
 	t.expect_true(not AiSetPrompt.build("x", 3, TREES, true).contains("lass sie weg"), "without existing groups nothing is to be left out")
+
+func test_prompt_for_all_groups_and_for_completing_unfinished_ones(t) -> void:
+	var prompt := AiSetPrompt.build("EU-Länder", AiSetPrompt.ALL, TREES, true, [], [["Birke", false, ""], ["Linde", true, "Herzblätter"]])
+	t.expect_true(prompt.contains("alle Gruppen, die es zu diesem Thema gibt"), "'Alle' asks for the complete list")
+	t.expect_true(not prompt.contains("neue Gruppen"), "'Alle' names no number")
+	t.expect_true(prompt.contains("fülle die leeren Felder aus"), "unfinished groups are to be completed")
+	t.expect_true(prompt.contains("{\"Baum\":\"Birke\",\"Blatt\":\"\",\"Merkmal\":\"\"}"), "an unfinished group shows what it has and what is missing")
+	t.expect_true(prompt.contains("{\"Baum\":\"Linde\",\"Merkmal\":\"Herzblätter\"}"), "a picture that is there is not asked for")
 
 func test_parses_an_answer_wrapped_in_prose_and_a_code_block(t) -> void:
 	var answer := "Gern! Hier ist das JSON:\n```json\n{\"gruppen\": [{\"Baum\": \"Eiche\", \"Blatt\": \"Quercus robur leaf\", \"Merkmal\": \"Eicheln\"}, {\"baum\": \" Birke \", \"BLATT\": \"Betula pendula leaf\"}]}\n```\nViel Spaß!"

@@ -154,6 +154,8 @@ var _wikimedia: WikimediaImages
 var _fill_generation := 0
 ## For tests: term -> {"image"} or {"error"}, instead of asking Wikimedia.
 var image_fetcher: Callable
+## What the last AI answer brought, for the status line.
+var _fill_summary := ""
 var _status_label: Label
 var _member_count_label: Label
 var _group_count_label: Label
@@ -1213,7 +1215,8 @@ func _save_password(password: String) -> void:
 func _open_ai_dialog() -> void:
 	var dialog := AiFillDialog.open(self, _name_edit.text.strip_edges(), _load_setting("wikimedia", "contact"))
 	dialog.copy_requested.connect(func(topic: String, count: int):
-		DisplayServer.clipboard_set(AiSetPrompt.build(topic, count, _columns, _first_is_name, _group_names()))
+		var known := _known_groups()
+		DisplayServer.clipboard_set(AiSetPrompt.build(topic, count, _columns, _first_is_name, known["complete"], known["incomplete"]))
 		dialog.set_status("Prompt kopiert - jetzt in einen KI-Chat einfügen."))
 	dialog.paste_requested.connect(func():
 		var error := fill_from_answer(DisplayServer.clipboard_get())
@@ -1223,19 +1226,38 @@ func _open_ai_dialog() -> void:
 			dialog.set_status(error))
 	dialog.contact_changed.connect(func(contact: String): _save_setting("wikimedia", "contact", contact))
 
-## The names the groups have so far - the top member's text - so the chat
-## leaves them out.
-func _group_names() -> Array:
-	var names: Array = []
+## What the chat is told about the groups there are, by the top member's
+## text (rows without one can't be told apart and are left out):
+## {"complete": [their names], "incomplete": [per column a text, or for a
+## picture member whether it has its picture]}.
+func _known_groups() -> Dictionary:
+	var complete: Array = []
+	var incomplete: Array = []
 	for row in _groups_box.get_children():
-		var field := row.get_child(0) as LineEdit
-		if field != null and field.text.strip_edges() != "":
-			names.append(field.text.strip_edges())
-	return names
+		var name_field := row.get_child(0) as LineEdit
+		if name_field == null or name_field.text.strip_edges() == "":
+			continue
+		var values: Array = []
+		var is_complete := true
+		for i in range(_columns.size()):
+			var cell := row.get_child(i)
+			if cell is LineEdit:
+				values.append((cell as LineEdit).text.strip_edges())
+				is_complete = is_complete and values[i] != ""
+			else:
+				values.append(not (cell.get_meta("picture", {}) as Dictionary).is_empty())
+				is_complete = is_complete and values[i]
+		if is_complete:
+			complete.append(values[0])
+		else:
+			incomplete.append(values)
+	return {"complete": complete, "incomplete": incomplete}
 
-## Takes an AI chat's answer (AiSetPrompt.parse): empty rows go, every
-## group of the answer becomes a row, and its pictures are then fetched
-## one after another. Returns "" or what went wrong, for the player.
+## Takes an AI chat's answer (AiSetPrompt.parse). A group the form has
+## already - same top member's text - gets only its empty fields filled;
+## any other becomes a new row, in place of the empty rows. Pictures are
+## then fetched one after another. Returns "" or what went wrong, for the
+## player.
 func fill_from_answer(answer: String) -> String:
 	var parsed := AiSetPrompt.parse(answer, _columns, _first_is_name)
 	if parsed.has("error"):
@@ -1244,17 +1266,43 @@ func fill_from_answer(answer: String) -> String:
 		if _row_is_empty(row):
 			_groups_box.remove_child(row)
 			row.queue_free()
+	var rows_by_name := {}
+	for row in _groups_box.get_children():
+		var name_field := row.get_child(0) as LineEdit
+		if name_field != null and name_field.text.strip_edges() != "":
+			rows_by_name[name_field.text.strip_edges().to_lower()] = row
 	var pending: Array = []
+	var added := 0
+	var completed := 0
 	for values in parsed["groups"]:
-		var row_values: Array = []
+		var key: String = str(values[0]).to_lower()
+		var row: Node = rows_by_name.get(key)
+		var changed := false
+		if row == null:
+			var row_values: Array = []
+			for i in range(_columns.size()):
+				row_values.append({} if _columns[i]["type"] == ContentRole.TYPE_IMAGE else values[i])
+			_add_group(row_values)
+			row = _groups_box.get_child(_groups_box.get_child_count() - 1)
+			if key != "":
+				rows_by_name[key] = row
+			added += 1
 		for i in range(_columns.size()):
-			row_values.append({} if _columns[i]["type"] == ContentRole.TYPE_IMAGE else values[i])
-		_add_group(row_values)
-		var row := _groups_box.get_child(_groups_box.get_child_count() - 1)
-		for i in range(_columns.size()):
-			if _columns[i]["type"] == ContentRole.TYPE_IMAGE and values[i] != "":
-				pending.append({"cell": row.get_child(i), "term": values[i]})
+			if values[i] == "":
+				continue
+			var cell := row.get_child(i)
+			if cell is LineEdit:
+				if (cell as LineEdit).text.strip_edges() == "":
+					(cell as LineEdit).text = values[i]
+					changed = true
+			elif (cell.get_meta("picture", {}) as Dictionary).is_empty():
+				pending.append({"cell": cell, "term": values[i]})
+				changed = true
+		if changed and row.get_index() < _groups_box.get_child_count() - added:
+			completed += 1
 	_update_save_enabled()
+	_fill_summary = "%d neu, %d ergänzt." % [added, completed]
+	_status_label.text = _fill_summary
 	_load_pictures(pending)
 	return ""
 
@@ -1293,7 +1341,7 @@ func _load_pictures(pending: Array) -> void:
 			found += 1
 		else:
 			_picture_button(cell).tooltip_text = "Kein Bild gefunden für: %s" % term
-	_status_label.text = "%d von %d Bildern gefunden." % [found, pending.size()]
+	_status_label.text = "%s %d von %d Bildern gefunden." % [_fill_summary, found, pending.size()]
 	if found < pending.size():
 		_status_label.text += " Die übrigen über „+“ wählen."
 

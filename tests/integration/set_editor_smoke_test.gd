@@ -602,11 +602,30 @@ func _run() -> bool:
 	var text_column := 1 if image_column == 0 else 0
 	if (first_filled.get_child(text_column) as LineEdit).text != "Eins %d" % text_column:
 		return _fail("the answer's texts must be in the rows")
-	if not await _wait_until(func(): return editor._status_label.text.begins_with("1 von 2 Bildern")):
+	if not await _wait_until(func(): return editor._status_label.text.contains("1 von 2 Bildern")):
 		return _fail("the pictures must be fetched and counted, status: '%s'" % editor._status_label.text)
 	if (first_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty():
 		return _fail("a found picture must be in its cell")
 	var second_filled: Node = editor._groups_box.get_child(1)
 	if not editor._picture_button(second_filled.get_child(image_column)).tooltip_text.contains("nichts"):
 		return _fail("a picture not found must leave its search term in the cell's tooltip")
+
+	# --- An answer naming a group the form has completes that group's
+	# empty fields, and leaves what is filled in as it is ---
+	var known: Dictionary = editor._known_groups()
+	if known["complete"] != ["Eins 0"] or known["incomplete"].size() != 1 or known["incomplete"][0][0] != "Zwei 0":
+		return _fail("the chat must be told which groups are complete and which are not: %s" % known)
+	var completion := {}
+	for i in range(keys.size()):
+		completion[keys[i]] = ("anders" if i == image_column else ("zwei 0" if i == 0 else "geändert"))
+	if editor.fill_from_answer(JSON.stringify({"gruppen": [completion]})) != "":
+		return _fail("a completing answer must be taken")
+	if editor._groups_box.get_child_count() != 2:
+		return _fail("completing a group must not add a row for it, got %d rows" % editor._groups_box.get_child_count())
+	if not await _wait_until(func(): return editor._status_label.text.begins_with("0 neu, 1 ergänzt. 1 von 1 Bildern gefunden")):
+		return _fail("the missing picture must be fetched for the group, status: '%s'" % editor._status_label.text)
+	if (second_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty():
+		return _fail("the completed group must have its picture now")
+	if (second_filled.get_child(0) as LineEdit).text != "Zwei 0":
+		return _fail("a field filled in before must stay as it was")
 	return true
