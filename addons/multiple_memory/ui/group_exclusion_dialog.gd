@@ -24,7 +24,6 @@ const DOTS_GAP := 6.0
 const MARGIN := 22
 const CORNER_RADIUS := 20
 const BACKGROUND_ALPHA := 0.97
-const DIM_COLOR := Color(0, 0, 0, 0.5)
 
 ## The dialog currently on screen, or null.
 static var open_dialog: GroupExclusionDialog
@@ -76,10 +75,7 @@ func _build(groups: Array, excluded: Array, title_text: String, unnamed_format: 
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# Swallows every click next to the dialog.
-	var dim := ColorRect.new()
-	dim.color = DIM_COLOR
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	add_child(BlurredBackdrop.new())
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
