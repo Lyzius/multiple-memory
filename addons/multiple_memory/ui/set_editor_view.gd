@@ -154,8 +154,6 @@ var _wikimedia: WikimediaImages
 var _fill_generation := 0
 ## For tests: term -> {"image"} or {"error"}, instead of asking Wikimedia.
 var image_fetcher: Callable
-## What the last AI answer brought, for the status line.
-var _fill_summary := ""
 var _status_label: Label
 var _member_count_label: Label
 var _group_count_label: Label
@@ -1271,12 +1269,9 @@ func fill_from_answer(answer: String) -> String:
 		if name_field != null and name_field.text.strip_edges() != "":
 			rows_by_name[name_field.text.strip_edges().to_lower()] = row
 	var pending: Array = []
-	var added := 0
-	var completed := 0
 	for values in parsed["groups"]:
 		var key: String = str(values[0]).to_lower()
 		var row: Node = rows_by_name.get(key)
-		var changed := false
 		if row == null:
 			var row_values: Array = []
 			for i in range(_columns.size()):
@@ -1285,7 +1280,6 @@ func fill_from_answer(answer: String) -> String:
 			row = _groups_box.get_child(_groups_box.get_child_count() - 1)
 			if key != "":
 				rows_by_name[key] = row
-			added += 1
 		for i in range(_columns.size()):
 			if values[i] == "":
 				continue
@@ -1293,15 +1287,11 @@ func fill_from_answer(answer: String) -> String:
 			if cell is LineEdit:
 				if (cell as LineEdit).text.strip_edges() == "":
 					(cell as LineEdit).text = values[i]
-					changed = true
 			elif (cell.get_meta("picture", {}) as Dictionary).is_empty():
 				pending.append({"cell": cell, "term": values[i]})
-				changed = true
-		if changed and row.get_index() < _groups_box.get_child_count() - added:
-			completed += 1
 	_update_save_enabled()
-	_fill_summary = "%d neu, %d ergänzt." % [added, completed]
-	_status_label.text = _fill_summary
+	# Nothing to say when it worked - the rows show it.
+	_status_label.text = ""
 	_load_pictures(pending)
 	return ""
 
@@ -1347,9 +1337,10 @@ func _load_pictures(pending: Array) -> void:
 		if result.has("image"):
 			_set_cell_picture(cell, result["image"])
 			found += 1
-	_status_label.text = "%s %d von %d Bildern gefunden." % [_fill_summary, found, pending.size()]
+	# Said only when pictures are missing.
+	_status_label.text = ""
 	if found < pending.size():
-		_status_label.text += " Die übrigen über „+“ wählen."
+		_status_label.text = "%d von %d Bildern gefunden. Die übrigen über „+“ wählen." % [found, pending.size()]
 
 func _load_setting(section: String, key: String) -> String:
 	var config := ConfigFile.new()

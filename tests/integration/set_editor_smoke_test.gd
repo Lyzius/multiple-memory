@@ -622,8 +622,10 @@ func _run() -> bool:
 		return _fail("a completing answer must be taken")
 	if editor._groups_box.get_child_count() != 2:
 		return _fail("completing a group must not add a row for it, got %d rows" % editor._groups_box.get_child_count())
-	if not await _wait_until(func(): return editor._status_label.text.begins_with("0 neu, 1 ergänzt. 1 von 1 Bildern gefunden")):
+	if not await _wait_until(func(): return not (second_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty()):
 		return _fail("the missing picture must be fetched for the group, status: '%s'" % editor._status_label.text)
+	if editor._status_label.text != "":
+		return _fail("when everything worked nothing is to be said, got '%s'" % editor._status_label.text)
 	if (second_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty():
 		return _fail("the completed group must have its picture now")
 	if (second_filled.get_child(0) as LineEdit).text != "Zwei 0":
