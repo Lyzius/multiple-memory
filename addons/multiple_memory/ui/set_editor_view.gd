@@ -42,6 +42,10 @@ const BOX_WIDTH := 640
 const LISTS_WIDTH := 1200
 const MEMBERS_WIDTH := 480
 const LISTS_GAP := 40
+## Room above and below the two lists, "hinzufügen" buttons included.
+const LISTS_SPACING := 36
+## The group list never gets lower than this, however little room is left.
+const MIN_GROUPS_HEIGHT := 120
 const PICKER_WIDTH := 280
 ## A picture cell's button is always PICTURE_SIZE wide. With a picture it
 ## is a square of that size; empty it is only as high as a text field, so
@@ -127,6 +131,10 @@ var _delete_button: Button
 var _header_margin: MarginContainer
 var _groups_scroll: ScrollContainer
 var _groups_margin: MarginContainer
+var _box: VBoxContainer
+var _lists: HBoxContainer
+var _groups_column: VBoxContainer
+var _fit_pending := false
 var _status_label: Label
 var _file_dialog: FileDialog
 ## The picture cell the open file dialog is choosing a file for.
@@ -145,6 +153,7 @@ func build_ui(title_text: String) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var box := VBoxContainer.new()
+	_box = box
 	box.anchor_left = 0.5
 	box.anchor_right = 0.5
 	box.anchor_bottom = 1.0
@@ -173,15 +182,20 @@ func build_ui(title_text: String) -> void:
 	_name_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_name_edit.text_changed.connect(func(_new_text: String): _update_save_enabled())
 	box.add_child(_name_edit)
-	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
+	_add_spacer(box, LISTS_SPACING)
 
+	# The lists take the height between the name and the storage switch and
+	# sit vertically centered in it - each column on its own, as high as
+	# its content; a long group list scrolls (see _fit_groups_scroll).
 	var lists := HBoxContainer.new()
+	_lists = lists
 	lists.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lists.add_theme_constant_override("separation", LISTS_GAP)
 	box.add_child(lists)
 
 	var members_column := VBoxContainer.new()
 	members_column.custom_minimum_size = Vector2(MEMBERS_WIDTH, 0)
+	members_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lists.add_child(members_column)
 	_members_box = VBoxContainer.new()
 	members_column.add_child(_members_box)
@@ -194,7 +208,9 @@ func build_ui(title_text: String) -> void:
 	members_column.add_child(_add_member_button)
 
 	var groups_column := VBoxContainer.new()
+	_groups_column = groups_column
 	groups_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	groups_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lists.add_child(groups_column)
 	# The headings get the same side margins as the group list below (see
 	# _update_scroll_margins), so they stay above their columns.
@@ -205,7 +221,6 @@ func build_ui(title_text: String) -> void:
 	_header_margin.add_child(_header_row)
 
 	_groups_scroll = ScrollContainer.new()
-	_groups_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_groups_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	# A field reached by keyboard (Tab, Enter) is scrolled into view.
 	_groups_scroll.follow_focus = true
@@ -219,6 +234,9 @@ func build_ui(title_text: String) -> void:
 	_groups_margin.add_child(_groups_box)
 	_groups_scroll.get_v_scroll_bar().visibility_changed.connect(_update_scroll_margins)
 	_update_scroll_margins()
+	box.resized.connect(_queue_fit_groups_scroll)
+	box.minimum_size_changed.connect(_queue_fit_groups_scroll)
+	_groups_margin.minimum_size_changed.connect(_queue_fit_groups_scroll)
 
 	_add_spacer(groups_column, SPACER_BEFORE_ADD_BUTTON)
 	var add_group_button := Button.new()
@@ -227,7 +245,7 @@ func build_ui(title_text: String) -> void:
 	add_group_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_group_button.pressed.connect(func(): _add_group())
 	groups_column.add_child(add_group_button)
-	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
+	_add_spacer(box, LISTS_SPACING)
 
 	_storage = SegmentedControl.new()
 	_storage.setup([
@@ -390,6 +408,26 @@ func _on_picked(index: int) -> void:
 		entry["complete"] = true
 		_status_label.text = ""
 	_load_entry(entry)
+
+func _queue_fit_groups_scroll() -> void:
+	if _fit_pending:
+		return
+	_fit_pending = true
+	_fit_groups_scroll.call_deferred()
+
+## The group list is as high as its groups, as long as they fit between
+## the name and the storage switch; beyond that it scrolls. Measured
+## against the page box, whose height the window decides, not against the
+## lists' row, which grows with the list.
+func _fit_groups_scroll() -> void:
+	_fit_pending = false
+	var others_in_box: float = _box.get_combined_minimum_size().y - _lists.get_combined_minimum_size().y
+	var others_in_column: float = _groups_column.get_combined_minimum_size().y - _groups_scroll.custom_minimum_size.y
+	var room: float = _box.size.y - others_in_box - others_in_column
+	var content: float = _groups_margin.get_combined_minimum_size().y
+	var height: float = maxf(minf(content, room), minf(content, MIN_GROUPS_HEIGHT))
+	if absf(height - _groups_scroll.custom_minimum_size.y) > 0.5:
+		_groups_scroll.custom_minimum_size.y = height
 
 ## Left and right of the group list: always room for a focused field's
 ## outline, and once the list is long enough to scroll, a gap to the

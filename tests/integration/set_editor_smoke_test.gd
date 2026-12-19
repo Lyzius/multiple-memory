@@ -343,8 +343,14 @@ func _run() -> bool:
 		return _fail("the first group must not touch the scroll area's top/left edge")
 	if absf(editor._header_row.get_global_rect().position.x - first_cell_origin.x) > 0.5:
 		return _fail("the headings must stay above their columns")
-	if editor._header_row.get_global_rect().position.y > 400.0 or editor._groups_scroll.size.y < 250.0:
-		return _fail("title and controls must sit at the top so the group list gets most of the height")
+	if editor._lists.size.y < 250.0:
+		return _fail("title and controls must leave most of the height to the two lists")
+	var lists_middle: float = editor._lists.get_global_rect().get_center().y
+	for column in [editor._members_box.get_parent(), editor._groups_column]:
+		if absf((column as Control).get_global_rect().get_center().y - lists_middle) > 1.0:
+			return _fail("both lists must sit vertically centered in their room")
+	if absf(editor._groups_scroll.size.y - editor._groups_margin.size.y) > 1.0:
+		return _fail("a short group list must be as high as its groups, not stretched")
 
 	# --- Members: named per set, each a picture or a text, any number ---
 	var members: VBoxContainer = editor._members_box
