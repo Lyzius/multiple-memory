@@ -144,7 +144,7 @@ func _run() -> bool:
 	GroupExclusionDialog.open_dialog.set_included("g2", false)  # a hard one
 	GroupExclusionDialog.open_dialog.apply()
 	box.difficulty_switches.button_of(GroupDifficulty.HARD).pressed.emit()
-	if box.remaining_count() != 21 or not _item_texts(box.picker).has("Alle 21 Gruppen (63 Karten)") or box.choose_button.text != GroupSelectionBox.CHOOSE_BUTTON:
+	if box.remaining_count() != 21 or not _item_texts(box.picker).has("Alle 21 Gruppen (63 Karten)") or box.choose_button.text != "Gruppen (21)":
 		return _fail("without the hard ones 21 groups must be left, got %d / %s / %s" % [box.remaining_count(), _item_texts(box.picker), box.choose_button.text])
 	selection = box.group_selection()
 	result = MemoryRules.start_game(set, ["a", "b", "c"], selection, [1, 2], {1: "A", 2: "B"}, 7)

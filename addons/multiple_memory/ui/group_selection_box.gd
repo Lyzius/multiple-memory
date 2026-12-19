@@ -5,11 +5,11 @@
 ##   one to three dots     which levels of difficulty take part - offered
 ##                         only for a set whose groups have different ones;
 ##                         groups without a level always take part
-##   "Mitglieder …"        which members are dealt as cards - all of
+##   "Mitglieder (3)"      which members are dealt as cards - all of
 ##                         them, or some (at least two, a group needs two
 ##                         cards). A member that only names the groups is
 ##                         never offered: it is no card.
-##   "Gruppen …"           which groups are left out altogether
+##   "Gruppen (17)"        which groups are left out altogether
 ##                         (GroupExclusionDialog); the number below is then
 ##                         drawn from the rest
 ##   "Alle 17 Gruppen"     all groups, or a fixed number of them drawn at
@@ -25,10 +25,11 @@ extends VBoxContainer
 signal changed
 
 const ROW_SEPARATION := 8
-const CHOOSE_BUTTON := "Gruppen …"
-const CHOOSE_BUTTON_FORMAT := "Gruppen: %d von %d"
-const MEMBERS_BUTTON := "Mitglieder …"
-const MEMBERS_BUTTON_FORMAT := "Mitglieder: %d von %d"
+const CHOOSE_BUTTON := "Gruppen"
+const MEMBERS_BUTTON := "Mitglieder"
+## Behind either: how many there are, or how many of them take part.
+const COUNT_FORMAT := "%s (%d)"
+const PART_FORMAT := "%s (%d von %d)"
 const MEMBERS_TITLE := "Mitglieder auswählen"
 const UNNAMED_MEMBER_FORMAT := "Mitglied %d"
 ## In a group selection: the levels that take part, if not all do. Only
@@ -214,13 +215,18 @@ func _refresh() -> void:
 	picker.set_total(remaining_count(), cards_per_group())
 	# Nothing to choose with only as many members as a group needs.
 	members_button.disabled = _members.size() <= MemoryRules.MIN_GROUP_SIZE
-	members_button.text = MEMBERS_BUTTON if _excluded_members.is_empty() else MEMBERS_BUTTON_FORMAT % [active_role_ids().size(), _members.size()]
+	members_button.text = _with_count(MEMBERS_BUTTON, active_role_ids().size(), _members.size())
 	var offered := _offered_levels()
 	difficulty_switches.show_levels(offered, _levels_on())
 	difficulty_switches.visible = not offered.is_empty()
 	var choosable := _groups_to_choose_from().size()
 	choose_button.disabled = choosable < 2
-	choose_button.text = CHOOSE_BUTTON if remaining_count() == choosable else CHOOSE_BUTTON_FORMAT % [remaining_count(), choosable]
+	choose_button.text = _with_count(CHOOSE_BUTTON, remaining_count(), choosable)
+
+func _with_count(text: String, taking_part: int, total: int) -> String:
+	if taking_part == total:
+		return COUNT_FORMAT % [text, total]
+	return PART_FORMAT % [text, taking_part, total]
 
 func _open_dialog() -> void:
 	var choosable := _groups_to_choose_from()
