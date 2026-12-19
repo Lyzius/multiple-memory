@@ -22,11 +22,12 @@ const DEFAULT_COUNT := 15
 const WIDTH := 520
 const COUNT_WIDTH := 80
 const MARGIN := 28
-## Between the dialog's parts, and the extra room before the e-mail part.
+## Between the dialog's parts.
 const SEPARATION := 20
-const SECTION_GAP := 12
 const NO_NAME := "Gib dem Set zuerst oben einen Namen - er ist das Thema für die KI."
 const CONTACT_LABEL := "E-Mail-Adresse für Wikimedia (optional)"
+const FOLDED := "▸ "
+const UNFOLDED := "▾ "
 const CONTACT_HINT := "Die Bilder kommen von Wikimedia Commons. Ohne Kontaktangabe lässt Wikimedia nur etwa 10 Anfragen pro Minute zu, ein großes Set braucht dann einige Minuten. Mit E-Mail-Adresse sind es bis zu 200 pro Minute. Die Adresse wird nur an Wikimedia geschickt und auf diesem Gerät gespeichert."
 
 const CORNER_RADIUS := 20
@@ -61,6 +62,8 @@ func count() -> int:
 
 func set_status(text: String) -> void:
 	_status_label.text = text
+	# No empty line taking up room while there is nothing to say.
+	_status_label.visible = text != ""
 
 func close() -> void:
 	if open_dialog == self:
@@ -148,18 +151,22 @@ func _build(topic_text: String, contact: String) -> void:
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_status_label.visible = false
 	content.add_child(_status_label)
 
-	var gap := Control.new()
-	gap.custom_minimum_size.y = SECTION_GAP
-	content.add_child(gap)
-	content.add_child(HSeparator.new())
+	# The e-mail part: folded away at first, its heading unfolds it.
+	var contact_toggle := Button.new()
+	contact_toggle.flat = true
+	contact_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	contact_toggle.text = FOLDED + CONTACT_LABEL
+	content.add_child(contact_toggle)
 	var contact_part := VBoxContainer.new()
 	contact_part.add_theme_constant_override("separation", 8)
+	contact_part.visible = false
 	content.add_child(contact_part)
-	var contact_label := Label.new()
-	contact_label.text = CONTACT_LABEL
-	contact_part.add_child(contact_label)
+	contact_toggle.pressed.connect(func():
+		contact_part.visible = not contact_part.visible
+		contact_toggle.text = (UNFOLDED if contact_part.visible else FOLDED) + CONTACT_LABEL)
 	_contact_edit = LineEdit.new()
 	_contact_edit.placeholder_text = "name@beispiel.de"
 	_contact_edit.text = contact
