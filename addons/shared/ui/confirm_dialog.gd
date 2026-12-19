@@ -20,7 +20,6 @@ const WIDTH := 320
 const MARGIN := 22
 const CORNER_RADIUS := 20
 const BACKGROUND_ALPHA := 0.97
-const DIM_COLOR := Color(0, 0, 0, 0.5)
 const SPACER_AFTER_QUESTION := 20
 const BUTTON_GAP := 8
 const CANCEL_LABEL := "Abbrechen"
@@ -66,10 +65,7 @@ func _build(question: String, confirm_label: String, cancel_label: String) -> vo
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# Swallows every click next to the dialog.
-	var dim := ColorRect.new()
-	dim.color = DIM_COLOR
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	add_child(BlurredBackdrop.new())
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
