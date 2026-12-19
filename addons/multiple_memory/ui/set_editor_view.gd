@@ -86,11 +86,11 @@ const NEW_SET_ITEM := "Neues Set"
 const SERVER_NAME_FORMAT := "%s (Server)"
 const LOCAL_NAME_FORMAT := "%s (Lokal)"
 const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
-## The set name's field, and the group count next to it - with as much
-## room on the field's other side, so the field stays centered.
 const NAME_WIDTH := 360
-const GROUP_COUNT_WIDTH := 110
+## Below each list's "hinzufügen" button: how many it holds, one / several.
+const MEMBER_COUNT_FORMATS := ["%d Mitglied", "%d Mitglieder"]
 const GROUP_COUNT_FORMATS := ["%d Gruppe", "%d Gruppen"]
+const SPACER_BEFORE_COUNT := 4
 ## Headings above the member list, like those above the groups.
 const MEMBERS_HEADING := "Gruppenmitglieder"
 const TYPE_HEADING := "Typ"
@@ -143,6 +143,7 @@ var _lists: HBoxContainer
 var _groups_column: VBoxContainer
 var _fit_pending := false
 var _status_label: Label
+var _member_count_label: Label
 var _group_count_label: Label
 var _file_dialog: FileDialog
 ## The picture cell the open file dialog is choosing a file for.
@@ -184,22 +185,12 @@ func build_ui(title_text: String) -> void:
 	DropdownStyle.apply(_picker)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
-	var name_row := HBoxContainer.new()
-	name_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	name_row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_CODE_AND_JOIN_BUTTON)
-	box.add_child(name_row)
-	var name_balance := Control.new()
-	name_balance.custom_minimum_size.x = GROUP_COUNT_WIDTH
-	name_row.add_child(name_balance)
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Set-Name"
 	_name_edit.custom_minimum_size = Vector2(NAME_WIDTH, MEMBER_ROW_HEIGHT)
+	_name_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_name_edit.text_changed.connect(func(_new_text: String): _update_save_enabled())
-	name_row.add_child(_name_edit)
-	_group_count_label = Label.new()
-	_group_count_label.custom_minimum_size.x = GROUP_COUNT_WIDTH
-	_group_count_label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
-	name_row.add_child(_group_count_label)
+	box.add_child(_name_edit)
 	_add_spacer(box, LISTS_SPACING)
 
 	# The lists take the height between the name and the storage switch and
@@ -225,6 +216,7 @@ func build_ui(title_text: String) -> void:
 	_add_member_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_add_member_button.pressed.connect(_add_member)
 	members_column.add_child(_add_member_button)
+	_member_count_label = _add_count_label(members_column)
 
 	var groups_column := VBoxContainer.new()
 	_groups_column = groups_column
@@ -264,6 +256,7 @@ func build_ui(title_text: String) -> void:
 	add_group_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_group_button.pressed.connect(func(): _add_group())
 	groups_column.add_child(add_group_button)
+	_group_count_label = _add_count_label(groups_column)
 	_add_spacer(box, LISTS_SPACING)
 
 	_storage = SegmentedControl.new()
@@ -976,7 +969,7 @@ func _update_password_visible() -> void:
 ## guess, and that is spelled out the moment it is crossed: pictures that
 ## together are too large to store.
 func _update_save_enabled() -> void:
-	_update_group_count()
+	_update_counts()
 	if _save_button == null:
 		return
 	# While a member is being added, removed or switched, the rows are for
@@ -1186,11 +1179,22 @@ func _save_password(password: String) -> void:
 	config.set_value("server", "password", password)
 	config.save(settings_path)
 
-func _update_group_count() -> void:
-	if _group_count_label == null or _groups_box == null:
+func _update_counts() -> void:
+	if _group_count_label == null:
 		return
-	var count := _groups_box.get_child_count()
-	_group_count_label.text = GROUP_COUNT_FORMATS[0 if count == 1 else 1] % count
+	_member_count_label.text = _counted(MEMBER_COUNT_FORMATS, _columns.size())
+	_group_count_label.text = _counted(GROUP_COUNT_FORMATS, _groups_box.get_child_count())
+
+func _counted(formats: Array, count: int) -> String:
+	return formats[0 if count == 1 else 1] % count
+
+func _add_count_label(column: VBoxContainer) -> Label:
+	_add_spacer(column, SPACER_BEFORE_COUNT)
+	var label := Label.new()
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
+	column.add_child(label)
+	return label
 
 ## "Gruppenmitglieder" above the name fields and "Typ" above the Text/Bild
 ## switches, in the style of the headings above the groups; nothing above

@@ -199,7 +199,9 @@ func _run() -> bool:
 			and editor._picture_button(editor._groups_box.get_child(0).get_child(1)).icon != null):
 		return _fail("opening the example set must show its groups with their pictures, below the text on top")
 	if editor._group_count_label.text != "%d Gruppen" % example.groups.size():
-		return _fail("next to the set name the number of groups must be shown, is '%s'" % editor._group_count_label.text)
+		return _fail("below 'Gruppe hinzufügen' the number of groups must be shown, is '%s'" % editor._group_count_label.text)
+	if editor._member_count_label.text != "%d Mitglieder" % editor._columns.size():
+		return _fail("below 'Mitglied hinzufügen' the number of members must be shown, is '%s'" % editor._member_count_label.text)
 	editor._add_group()
 	if editor._group_count_label.text != "%d Gruppen" % (example.groups.size() + 1):
 		return _fail("an added group must count at once")
