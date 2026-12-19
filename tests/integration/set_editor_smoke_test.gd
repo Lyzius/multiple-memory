@@ -626,6 +626,29 @@ func _run() -> bool:
 		return _fail("the missing picture must be fetched for the group, status: '%s'" % editor._status_label.text)
 	if editor._status_label.text != "":
 		return _fail("when everything worked nothing is to be said, got '%s'" % editor._status_label.text)
+
+	# --- "Bildsuche abbrechen": nothing more comes, and it says what came ---
+	editor.image_fetcher = func(_term: String) -> Dictionary:
+		await create_timer(0.5).timeout
+		return {"image": a_picture}
+	var slow_groups: Array = []
+	for group_name in ["Drei", "Vier"]:
+		var slow := {}
+		for i in range(keys.size()):
+			slow[keys[i]] = ("etwas" if i == image_column else "%s %d" % [group_name, i])
+		slow_groups.append(slow)
+	if editor.fill_from_answer(JSON.stringify({"gruppen": slow_groups})) != "":
+		return _fail("a second answer must be taken")
+	await process_frame
+	if editor._ai_button.text != SetEditorView.CANCEL_PICTURES_BUTTON:
+		return _fail("while pictures are fetched they must be cancellable")
+	editor._ai_button.pressed.emit()
+	await create_timer(1.2).timeout
+	if editor._ai_button.text != SetEditorView.AI_FILL_BUTTON or not editor._status_label.text.begins_with("Bildsuche abgebrochen. 0 von 2 Bildern"):
+		return _fail("cancelling must end the search and say so, status: '%s'" % editor._status_label.text)
+	var last_row: Node = editor._groups_box.get_child(editor._groups_box.get_child_count() - 1)
+	if not (last_row.get_child(image_column).get_meta("picture", {}) as Dictionary).is_empty():
+		return _fail("no picture may come after cancelling")
 	if (second_filled.get_child(image_column).get_meta("picture") as Dictionary).is_empty():
 		return _fail("the completed group must have its picture now")
 	if (second_filled.get_child(0) as LineEdit).text != "Zwei 0":

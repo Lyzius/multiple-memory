@@ -93,6 +93,7 @@ const GROUP_COUNT_FORMATS := ["%d Gruppe", "%d Gruppen"]
 const SPACER_BEFORE_COUNT := 4
 ## Filling the groups with the help of an AI chat (AiFillDialog).
 const AI_FILL_BUTTON := "Mithilfe von KI füllen"
+const CANCEL_PICTURES_BUTTON := "Bildsuche abbrechen"
 const AI_ERRORS := {
 	AiSetPrompt.ERROR_NO_JSON: "In der Zwischenablage ist keine passende Antwort - bitte die Antwort des Chats komplett kopieren.",
 	AiSetPrompt.ERROR_NO_GROUPS: "Die Antwort enthält keine Gruppen.",
@@ -152,6 +153,13 @@ var _wikimedia: WikimediaImages
 ## Counts up whenever another set is opened: pictures still being fetched
 ## for the one before are then dropped.
 var _fill_generation := 0
+## "Mithilfe von KI füllen" - "Bildsuche abbrechen" while pictures are
+## being fetched.
+var _ai_button: Button
+var _fetching_pictures := false
+## Of the pictures being fetched: how many there are, how many came.
+var _pictures_total := 0
+var _pictures_found := 0
 ## For tests: term -> {"image"} or {"error"}, instead of asking Wikimedia.
 var image_fetcher: Callable
 var _status_label: Label
@@ -274,7 +282,13 @@ func build_ui(title_text: String) -> void:
 	var ai_button := Button.new()
 	ai_button.text = AI_FILL_BUTTON
 	ai_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
-	ai_button.pressed.connect(_open_ai_dialog)
+	# While pictures are fetched it cancels that instead.
+	ai_button.pressed.connect(func():
+		if _fetching_pictures:
+			_cancel_pictures()
+		else:
+			_open_ai_dialog())
+	_ai_button = ai_button
 	group_buttons.add_child(ai_button)
 	_wikimedia = WikimediaImages.new()
 	add_child(_wikimedia)
@@ -494,7 +508,7 @@ func _duplicate() -> void:
 
 ## The plain pairs game: one picture and one text per group.
 func _start_new_set() -> void:
-	_fill_generation += 1
+	_stop_pictures()
 	_current = {}
 	if _picker.item_count > 0:
 		_picker.select(0)
@@ -512,7 +526,7 @@ func _start_new_set() -> void:
 	_duplicate_button.disabled = true
 
 func _load_entry(entry: Dictionary) -> void:
-	_fill_generation += 1
+	_stop_pictures()
 	_current = entry
 	var set: ContentSet = entry["set"]
 	_name_edit.text = set.name
@@ -1307,9 +1321,13 @@ func _row_is_empty(row: Node) -> bool:
 ## One picture after another, each into its cell as soon as it is there.
 ## A term without a picture leaves its cell empty.
 func _load_pictures(pending: Array) -> void:
+	_stop_pictures()
 	if pending.is_empty():
 		return
 	var generation := _fill_generation
+	_pictures_total = pending.size()
+	_pictures_found = 0
+	_set_fetching(true)
 	_wikimedia.contact = _load_setting("wikimedia", "contact")
 	if not image_fetcher.is_valid():
 		# Pictures given by file name all at once, before the one by one.
@@ -1320,7 +1338,6 @@ func _load_pictures(pending: Array) -> void:
 		await _wikimedia.prefetch(terms)
 		if generation != _fill_generation:
 			return
-	var found := 0
 	for k in range(pending.size()):
 		_status_label.text = "Bilder von Wikimedia: %d von %d ..." % [k + 1, pending.size()]
 		var term: String = pending[k]["term"]
@@ -1336,11 +1353,32 @@ func _load_pictures(pending: Array) -> void:
 			continue
 		if result.has("image"):
 			_set_cell_picture(cell, result["image"])
-			found += 1
+			_pictures_found += 1
+	_set_fetching(false)
 	# Said only when pictures are missing.
 	_status_label.text = ""
-	if found < pending.size():
-		_status_label.text = "%d von %d Bildern gefunden. Die übrigen über „+“ wählen." % [found, pending.size()]
+	if _pictures_found < _pictures_total:
+		_status_label.text = _missing_pictures_text()
+
+func _missing_pictures_text() -> String:
+	return "%d von %d Bildern gefunden. Die übrigen über „+“ wählen." % [_pictures_found, _pictures_total]
+
+## Ends fetching pictures, if it is on: what came stays, nothing more comes.
+func _stop_pictures() -> void:
+	_fill_generation += 1
+	if _wikimedia != null:
+		_wikimedia.cancel()
+	_set_fetching(false)
+
+func _set_fetching(on: bool) -> void:
+	_fetching_pictures = on
+	if _ai_button != null:
+		_ai_button.text = CANCEL_PICTURES_BUTTON if on else AI_FILL_BUTTON
+
+## "Bildsuche abbrechen".
+func _cancel_pictures() -> void:
+	_stop_pictures()
+	_status_label.text = "Bildsuche abgebrochen. " + _missing_pictures_text()
 
 func _load_setting(section: String, key: String) -> String:
 	var config := ConfigFile.new()
