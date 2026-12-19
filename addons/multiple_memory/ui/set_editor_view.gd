@@ -86,7 +86,9 @@ const NEW_SET_ITEM := "Neues Set"
 const SERVER_NAME_FORMAT := "%s (Server)"
 const LOCAL_NAME_FORMAT := "%s (Lokal)"
 const COLUMN_NAMES := {ContentRole.TYPE_IMAGE: "Bild", ContentRole.TYPE_TEXT: "Text"}
-const MEMBER_PLACEHOLDER_FORMAT := "Gruppenmitglied %d"
+## Headings above the member list, like those above the groups.
+const MEMBERS_HEADING := "Gruppenmitglieder"
+const TYPE_HEADING := "Typ"
 const PICTURES_TOO_LARGE := "set_images_too_large"
 const ERROR_MESSAGES := {
 	"uploads_disabled": "Server nimmt keine Sets an.",
@@ -197,6 +199,7 @@ func build_ui(title_text: String) -> void:
 	members_column.custom_minimum_size = Vector2(MEMBERS_WIDTH, 0)
 	members_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lists.add_child(members_column)
+	members_column.add_child(_build_members_header())
 	_members_box = VBoxContainer.new()
 	members_column.add_child(_members_box)
 	_add_spacer(members_column, SPACER_BEFORE_ADD_BUTTON)
@@ -684,7 +687,6 @@ func _rebuild_members() -> void:
 		row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 
 		var name_field := LineEdit.new()
-		name_field.placeholder_text = _column_label_unnamed(i)
 		name_field.text = column["name"]
 		name_field.max_length = MEMBER_NAME_MAX_LENGTH
 		name_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -785,7 +787,8 @@ func _rebuild_header() -> void:
 		var given: String = str(_columns[i]["name"]).strip_edges()
 		var label := Label.new()
 		label.text = given if given != "" else (NAME_COLUMN_LABEL if _is_name_column(i) else COLUMN_NAMES[_columns[i]["type"]])
-		label.tooltip_text = _column_label(i)
+		# The full name, for when it is cut off.
+		label.tooltip_text = given
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -795,18 +798,6 @@ func _rebuild_header() -> void:
 	var corner := Control.new()
 	corner.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 	_header_row.add_child(corner)
-
-## The name given to the member; while it has none, its number.
-func _column_label(index: int) -> String:
-	var given: String = str(_columns[index]["name"]).strip_edges()
-	return given if given != "" else _column_label_unnamed(index)
-
-## "Name" for the name member, else the member's number - counted among
-## the card members, so below a name member they start at 1 again.
-func _column_label_unnamed(index: int) -> String:
-	if _is_name_column(index):
-		return NAME_COLUMN_LABEL
-	return MEMBER_PLACEHOLDER_FORMAT % (index + (0 if _first_is_name else 1))
 
 ## What an empty text cell of the column at `index` shows.
 func _cell_placeholder(index: int) -> String:
@@ -1058,8 +1049,7 @@ func _build_set() -> Dictionary:
 
 	var roles: Array[ContentRole] = []
 	for i in range(_columns.size()):
-		# An unnamed member stays unnamed in the set - the placeholder is
-		# not a name.
+		# An unnamed member stays unnamed in the set.
 		roles.append(ContentRole.new(_columns[i]["id"], _columns[i]["type"], str(_columns[i]["name"]).strip_edges()))
 	var set := ContentSet.new(_id_for(set_name), set_name, roles, groups, images)
 	set.first_role_is_group_name = _first_is_name
@@ -1178,6 +1168,28 @@ func _save_password(password: String) -> void:
 	config.load(settings_path)
 	config.set_value("server", "password", password)
 	config.save(settings_path)
+
+## "Gruppenmitglieder" above the name fields and "Typ" above the Text/Bild
+## switches, in the style of the headings above the groups; nothing above
+## the buttons, as above the groups' ✕.
+func _build_members_header() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
+	for heading in [[MEMBERS_HEADING, 0], [TYPE_HEADING, MEMBER_TYPE_WIDTH]]:
+		var label := Label.new()
+		label.text = heading[0]
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
+		if heading[1] == 0:
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		else:
+			label.custom_minimum_size.x = heading[1]
+		row.add_child(label)
+	# The member's four buttons: ▲ ▼, duplicate, remove.
+	var corner := Control.new()
+	corner.custom_minimum_size.x = 4 * REMOVE_BUTTON_WIDTH + 3 * LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR
+	row.add_child(corner)
+	return row
 
 func _add_spacer(parent: Control, height: int) -> void:
 	var spacer := Control.new()

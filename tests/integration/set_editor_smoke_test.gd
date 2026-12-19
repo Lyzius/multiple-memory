@@ -136,8 +136,9 @@ func _run() -> bool:
 	var member_fields: Array = []
 	for member_row in editor._members_box.get_children():
 		member_fields.append(member_row.get_child(0))
-	if member_fields[0].placeholder_text != "Name" or member_fields[1].placeholder_text != "Gruppenmitglied 1" or member_fields[2].placeholder_text != "Gruppenmitglied 2":
-		return _fail("below a name member the members must be counted from 1")
+	for field in member_fields:
+		if field.placeholder_text != "":
+			return _fail("member name fields have no placeholder - the heading above says what they are")
 	# Tab in a member's name field leads to the next member's, Shift+Tab back.
 	var member_tab := InputEventKey.new()
 	member_tab.keycode = KEY_TAB
@@ -365,8 +366,8 @@ func _run() -> bool:
 	var new_member: Control = members.get_child(2)
 	(new_member.get_child(0) as LineEdit).text = "Flagge"
 	(new_member.get_child(0) as LineEdit).text_changed.emit("Flagge")
-	if (new_member.get_child(0) as LineEdit).placeholder_text != "Gruppenmitglied 3" or editor._name_edit.placeholder_text != "Set-Name":
-		return _fail("placeholders must say what belongs there (Set-Name, Gruppenmitglied n)")
+	if (new_member.get_child(0) as LineEdit).placeholder_text != "" or editor._name_edit.placeholder_text != "Set-Name":
+		return _fail("the set name's field says 'Set-Name', a member's name field nothing")
 	if (editor._header_row.get_child(2) as Label).text != "Flagge":
 		return _fail("a member's name must show as the heading above its cells")
 	(new_member.get_child(1) as SegmentedControl).select(ContentRole.TYPE_IMAGE)
