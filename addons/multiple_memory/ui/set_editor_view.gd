@@ -34,7 +34,14 @@ signal closed
 const STORAGE_LOCAL := "local"
 const STORAGE_SERVER := "server"
 
+## Width of the controls above and below the two lists (set picker, name,
+## storage, buttons).
 const BOX_WIDTH := 640
+## The members (left) and the groups (right) side by side: their total
+## width, the members' share of it and the gap between them.
+const LISTS_WIDTH := 1200
+const MEMBERS_WIDTH := 480
+const LISTS_GAP := 40
 const PICKER_WIDTH := 280
 ## A picture cell's button is always PICTURE_SIZE wide. With a picture it
 ## is a square of that size; empty it is only as high as a text field, so
@@ -130,8 +137,9 @@ static func is_available() -> bool:
 
 ## Called explicitly right after .new(), before this is added to the tree.
 ## Same building blocks and spacing as LobbyScreen, but the title sits at
-## the very top and the group list takes all the height that is left -
-## this page is for working on long lists, not for a few centered controls.
+## the very top and the two lists - the members on the left, the groups on
+## the right - take all the height that is left: this page is for working
+## on long lists, not for a few centered controls.
 ## title_text: the app's title, as on the start screen.
 func build_ui(title_text: String) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -140,8 +148,8 @@ func build_ui(title_text: String) -> void:
 	box.anchor_left = 0.5
 	box.anchor_right = 0.5
 	box.anchor_bottom = 1.0
-	box.offset_left = -BOX_WIDTH / 2.0
-	box.offset_right = BOX_WIDTH / 2.0
+	box.offset_left = -LISTS_WIDTH / 2.0
+	box.offset_right = LISTS_WIDTH / 2.0
 	box.offset_top = GameScreen.TOP_PADDING
 	box.offset_bottom = -GameScreen.BOTTOM_PADDING
 	add_child(box)
@@ -161,26 +169,37 @@ func build_ui(title_text: String) -> void:
 
 	_name_edit = LineEdit.new()
 	_name_edit.placeholder_text = "Set-Name"
-	_name_edit.custom_minimum_size = Vector2(0, MEMBER_ROW_HEIGHT)
+	_name_edit.custom_minimum_size = Vector2(BOX_WIDTH, MEMBER_ROW_HEIGHT)
+	_name_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_name_edit.text_changed.connect(func(_new_text: String): _update_save_enabled())
 	box.add_child(_name_edit)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
+	var lists := HBoxContainer.new()
+	lists.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lists.add_theme_constant_override("separation", LISTS_GAP)
+	box.add_child(lists)
+
+	var members_column := VBoxContainer.new()
+	members_column.custom_minimum_size = Vector2(MEMBERS_WIDTH, 0)
+	lists.add_child(members_column)
 	_members_box = VBoxContainer.new()
-	box.add_child(_members_box)
-	_add_spacer(box, SPACER_BEFORE_ADD_BUTTON)
+	members_column.add_child(_members_box)
+	_add_spacer(members_column, SPACER_BEFORE_ADD_BUTTON)
 	_add_member_button = Button.new()
 	_add_member_button.text = "Mitglied hinzufügen"
 	_add_member_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
 	_add_member_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_add_member_button.pressed.connect(_add_member)
-	box.add_child(_add_member_button)
-	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
+	members_column.add_child(_add_member_button)
 
+	var groups_column := VBoxContainer.new()
+	groups_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lists.add_child(groups_column)
 	# The headings get the same side margins as the group list below (see
 	# _update_scroll_margins), so they stay above their columns.
 	_header_margin = MarginContainer.new()
-	box.add_child(_header_margin)
+	groups_column.add_child(_header_margin)
 	_header_row = HBoxContainer.new()
 	_header_row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_NAME_AND_COLOR)
 	_header_margin.add_child(_header_row)
@@ -190,7 +209,7 @@ func build_ui(title_text: String) -> void:
 	_groups_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	# A field reached by keyboard (Tab, Enter) is scrolled into view.
 	_groups_scroll.follow_focus = true
-	box.add_child(_groups_scroll)
+	groups_column.add_child(_groups_scroll)
 	_groups_margin = MarginContainer.new()
 	_groups_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_groups_margin.add_theme_constant_override("margin_top", FOCUS_MARGIN)
@@ -201,13 +220,13 @@ func build_ui(title_text: String) -> void:
 	_groups_scroll.get_v_scroll_bar().visibility_changed.connect(_update_scroll_margins)
 	_update_scroll_margins()
 
-	_add_spacer(box, SPACER_BEFORE_ADD_BUTTON)
+	_add_spacer(groups_column, SPACER_BEFORE_ADD_BUTTON)
 	var add_group_button := Button.new()
 	add_group_button.text = "Gruppe hinzufügen"
 	add_group_button.custom_minimum_size = Vector2(LobbyScreen.CONTROL_WIDTH, 0)
 	add_group_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_group_button.pressed.connect(func(): _add_group())
-	box.add_child(add_group_button)
+	groups_column.add_child(add_group_button)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	_storage = SegmentedControl.new()
@@ -216,6 +235,8 @@ func build_ui(title_text: String) -> void:
 		{"id": STORAGE_SERVER, "label": "Server"},
 	])
 	_storage.selected.connect(_on_storage_selected)
+	_storage.custom_minimum_size.x = BOX_WIDTH
+	_storage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(_storage)
 
 	_password_edit = LineEdit.new()
@@ -223,10 +244,14 @@ func build_ui(title_text: String) -> void:
 	_password_edit.secret = true
 	_password_edit.text_changed.connect(func(_new_text: String): _update_save_enabled())
 	_password_edit.visible = false
+	_password_edit.custom_minimum_size.x = BOX_WIDTH
+	_password_edit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(_password_edit)
 	_add_spacer(box, LobbyScreen.SPACER_BEFORE_STATUS_LABEL)
 
 	var button_row := HBoxContainer.new()
+	button_row.custom_minimum_size.x = BOX_WIDTH
+	button_row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button_row.add_theme_constant_override("separation", LobbyScreen.SPACER_BETWEEN_CODE_AND_JOIN_BUTTON)
 	box.add_child(button_row)
 	_save_button = Button.new()
@@ -253,6 +278,8 @@ func build_ui(title_text: String) -> void:
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_status_label.custom_minimum_size.x = BOX_WIDTH
+	_status_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(_status_label)
 
 	_file_dialog = FileDialog.new()
