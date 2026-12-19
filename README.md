@@ -29,33 +29,41 @@ kann zusätzlich Content-Sets anlegen, privat oder für alle auf dem Server -
 mit echten Bildern, die im Set mitreisen. Der Web-Build läuft unter
 `https://multiple-memory.duckdns.org/`.
 
-## Abhängigkeiten (Git-Submodule)
+## Eigenständiges Projekt
+
+Dieses Projekt ist der Godot-Stand von Multiple Memory vom 19.12.2026,
+herausgelöst aus `Projekte/My Little Games/apps/multiple-memory`, damit es
+unabhängig weiterläuft, während My Little Games umgebaut wird. Rahmen und
+Spiel liegen hier als **normale Ordner**, nicht mehr als Git-Submodule -
+das Projekt braucht nichts außerhalb dieses Ordners. Stand der beiden
+Ordner beim Herauslösen: `addons/shared` = `general` @ `484e909`,
+`addons/multiple_memory` = `games/multiple-memory` @ `e64b772`.
+
+## Aufbau
 
 Diese App ist der Rahmen mit eingesetztem Spiel - in der App selbst
 liegt nur, was die App entscheidet (`client/main.gd`: der Server - Lokalmodus,
 "Beenden", die Set-Auswahl in Warteraum und lokalem Setup, der
 Set-Editor; `server/`: der Set-Katalog; die Content-Ablage). Alles andere
-kommt aus zwei Submodulen:
+liegt in zwei Ordnern unter `addons/`:
 
-* `addons/shared` → `../../general` - der Rahmen, für jede App gleich:
+* `addons/shared` - der Rahmen, für jede App gleich:
   `GameApp`, `GameServer`/`GameRoom`, `GameView`, Sitzungen (online und
   lokal), Networking, Test-Framework, `GameColors` und die UI-Bausteine
-* `addons/multiple_memory` → `../../games/multiple-memory` - das Spiel:
+* `addons/multiple_memory` - das Spiel:
   Regeln, Content-Modell, `MultipleMemoryRoom`, der Spielbildschirm
   (`MemoryGameView`, `BoardView`) und `MultipleMemoryGame`, die
-  Beschreibung des Spiels für den Rahmen - **die einzige Kopie**, nicht
-  nur eine Referenz
+  Beschreibung des Spiels für den Rahmen
 
 Siehe [ARCHITECTURE.md](ARCHITECTURE.md) für die Aufteilung im Einzelnen.
 
 Nach einem frischen Clone:
 
 ```bash
-git submodule update --init --recursive
 godot --headless --import
 ```
 
-(Der zweite Schritt ist nötig, weil Godot neue `class_name`-Skripte in
+(Der Schritt ist nötig, weil Godot neue `class_name`-Skripte in
 Headless-Läufen erst nach einem Reimport erkennt.)
 
 ## Voraussetzungen

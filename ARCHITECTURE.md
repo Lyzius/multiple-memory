@@ -24,19 +24,20 @@ server/                  Server       - Socket-Code, dispatcht an MultipleMemory
 Klassen unter `addons/multiple_memory/` erweitert `Node`, referenziert eine
 Scene oder weiß etwas von Netzwerk, Fenstern oder Eingabegeräten.
 
-## Submodule (`addons/shared`, `addons/multiple_memory`)
+## `addons/shared` und `addons/multiple_memory`
 
-Der Game Core liegt nicht in diesem Repo, sondern in zwei Git-Submodulen -
-siehe README "Abhängigkeiten". `addons/shared` ist spielübergreifend
-geteilter Code (auch von Color Party genutzt); `addons/multiple_memory` ist
-dieses Spiels eigener, alleiniger Game Core (keine lokale Kopie, keine
-Referenz - der einzige Ort, an dem dieser Code existiert). Referenzen
+Beide Ordner waren früher Git-Submodule (`general` und
+`games/multiple-memory` aus My Little Games) und liegen seit dem
+Herauslösen als eigenständiges Projekt als normale Ordner in diesem Repo -
+siehe README "Eigenständiges Projekt". `addons/shared` ist der
+spielübergreifende Rahmen; `addons/multiple_memory` ist der Game Core
+dieses Spiels. Referenzen
 laufen überall nur über Godots globale `class_name`-Auflösung
 (`MemoryGameState`, `MemoryRules`, `MemoryCard`, `SeededRng`, `NetworkProtocol`, ...), nie
 über `res://`-Pfade - der Code in diesem Repo weiß nicht, dass die Klassen
-aus einem Submodule kommen.
+unter `addons/` liegen.
 
-Wichtige Falle, auf die es bereits einmal hinauslief: Ein Submodule hängt
+Hintergrund aus der Zeit als Submodule: Ein Submodule hängt
 immer ein **ganzes** Repository ein. Lägen die Game Cores mehrerer Spiele
 im selben Repo, würde das Einhängen eines Spiels automatisch auch die
 Klassen des anderen mit einhängen - und beide Spiele verwenden aus

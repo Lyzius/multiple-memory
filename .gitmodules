@@ -1,6 +1,0 @@
-[submodule "addons/shared"]
-	path = addons/shared
-	url = ../../general
-[submodule "addons/multiple_memory"]
-	path = addons/multiple_memory
-	url = ../../games/multiple-memory
