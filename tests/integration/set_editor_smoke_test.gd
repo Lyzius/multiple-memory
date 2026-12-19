@@ -665,6 +665,11 @@ func _run() -> bool:
 	if (second_filled.get_child(0) as LineEdit).text != "Zwei 0":
 		return _fail("a field filled in before must stay as it was")
 
+	# --- Nothing in the app shows a hint on hovering ---
+	for control in root.find_children("*", "Control", true, false):
+		if (control as Control).tooltip_text != "":
+			return _fail("no field may show a hint on hovering, '%s' does" % control.tooltip_text)
+
 	# --- A full group list gives way to the password field and to messages:
 	# the buttons move up, nothing is pushed out of the window ---
 	editor._on_storage_selected(SetEditorView.STORAGE_LOCAL)

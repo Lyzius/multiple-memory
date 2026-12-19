@@ -78,7 +78,6 @@ const JOIN_BUTTON := "Beitreten"
 const CODE_PLACEHOLDER := "Lobby-Code"
 const CONNECTING_STATUS := "Verbinde..."
 const CODE_LABEL_FORMAT := "Lobby-Code: %s"
-const COPY_BUTTON_TOOLTIP := "Code kopieren"
 const WAITING_FOR_HOST := "Warte auf den Host..."
 const PLAYERS_LIST_FORMAT := "Spieler (%d/%d): %s"
 const START_BUTTON := "Spiel starten"
@@ -436,7 +435,7 @@ func enter_waiting_room(p_room_id: String, p_is_host: bool) -> void:
 
 	_add_spacer_horizontal(code_row, SPACER_AFTER_CODE_LABEL)
 	var copy_button := CopyButton.new()
-	copy_button.setup(room_id, _copy_icon, COPY_BUTTON_TOOLTIP)
+	copy_button.setup(room_id, _copy_icon)
 	code_row.add_child(copy_button)
 
 	_add_spacer(_waiting_box, SPACER_AFTER_CODE_ROW)

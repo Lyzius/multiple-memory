@@ -1,6 +1,5 @@
 ## Small square icon-only button that copies a given string to the
-## clipboard on click (e.g. a lobby/room code) - with a tooltip since the
-## icon alone doesn't explain itself. Entstanden in Color Partys Lobby
+## clipboard on click (e.g. a lobby/room code). Entstanden in Color Partys Lobby
 ## ("Lobby-Code kopieren"): Godot renders the whole page into one <canvas>
 ## (WebGL) in the Web export, so there's no real DOM text node the browser
 ## could offer native text-selection/copy on - this explicit button is the
@@ -14,7 +13,7 @@
 ##
 ## Usage:
 ##   var btn := CopyButton.new()
-##   btn.setup(room_id, null, "Code kopieren")
+##   btn.setup(room_id)
 ##   parent.add_child(btn)
 class_name CopyButton
 extends Button
@@ -36,9 +35,8 @@ static var _default_icon: Texture2D
 var _text_to_copy: String = ""
 
 ## icon: null for the built-in glyph.
-func setup(text_to_copy: String, icon: Texture2D = null, tooltip: String = "") -> void:
+func setup(text_to_copy: String, icon: Texture2D = null) -> void:
 	_text_to_copy = text_to_copy
-	tooltip_text = tooltip
 	_build(icon if icon != null else default_icon())
 
 ## Rendered once, at several times the size it is shown at, so it stays

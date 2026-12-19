@@ -367,6 +367,10 @@ func build_ui(title_text: String) -> void:
 			_set_cell_picture_from_file(_picture_cell, path)
 	)
 	add_child(_file_dialog)
+	# Godot's own dialog explains its buttons on hovering; nothing else in
+	# the app does.
+	for control in _file_dialog.find_children("*", "Control", true, false):
+		(control as Control).tooltip_text = ""
 
 ## p_server_url: the game server uploads go to - the same one the lobby
 ## connects to.
@@ -777,14 +781,12 @@ func _rebuild_members() -> void:
 		for direction in [-1, 1]:
 			var move_button := Button.new()
 			move_button.text = "▲" if direction < 0 else "▼"
-			move_button.tooltip_text = "Nach oben" if direction < 0 else "Nach unten"
 			move_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 			move_button.disabled = not _can_move(i, i + direction)
 			move_button.pressed.connect(func(): _move_member(column, direction))
 			row.add_child(move_button)
 
 		var duplicate_button := Button.new()
-		duplicate_button.tooltip_text = "Mitglied duplizieren"
 		duplicate_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 		duplicate_button.disabled = _columns.size() >= _max_columns()
 		duplicate_button.pressed.connect(func(): _duplicate_member(column))
@@ -793,7 +795,6 @@ func _rebuild_members() -> void:
 
 		var remove_button := Button.new()
 		remove_button.text = "✕"
-		remove_button.tooltip_text = "Mitglied entfernen"
 		remove_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 		remove_button.disabled = not _can_remove(i)
 		remove_button.pressed.connect(func(): _remove_member(column))
@@ -841,9 +842,6 @@ func _rebuild_header() -> void:
 		var given: String = str(_columns[i]["name"]).strip_edges()
 		var label := Label.new()
 		label.text = given if given != "" else (NAME_COLUMN_LABEL if _is_name_column(i) else COLUMN_NAMES[_columns[i]["type"]])
-		# The full name, for when it is cut off.
-		label.tooltip_text = given
-		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		label.add_theme_color_override("font_color", GameColors.FOOTER_TEXT)
@@ -884,7 +882,6 @@ func _add_group(values: Array = [], difficulty: int = GroupDifficulty.NONE) -> v
 	row.add_child(_make_difficulty_button(difficulty))
 	var remove_button := Button.new()
 	remove_button.text = "✕"
-	remove_button.tooltip_text = "Gruppe entfernen"
 	remove_button.custom_minimum_size = Vector2(REMOVE_BUTTON_WIDTH, 0)
 	remove_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	remove_button.pressed.connect(func():
@@ -913,7 +910,6 @@ func _make_difficulty_button(difficulty: int) -> Button:
 
 func _show_difficulty(button: Button, difficulty: int) -> void:
 	(button.get_child(0) as DifficultyDots).level = difficulty
-	button.tooltip_text = "Schwierigkeit: %s" % GroupDifficulty.NAMES[difficulty]
 
 ## The row's difficulty button sits right before its remove button.
 func _difficulty_button(row: Node) -> Button:
@@ -936,7 +932,6 @@ func _make_cell(column: Dictionary) -> Control:
 		# columns line up across rows with and without a picture.
 		var holder := CenterContainer.new()
 		var button := Button.new()
-		button.tooltip_text = "Bilddatei wählen"
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.pressed.connect(func():
@@ -1045,7 +1040,7 @@ func _update_password_visible() -> void:
 ## there is something to save: while the form is exactly the set as it is
 ## stored, the button is greyed out. That is also how a save shows that
 ## it worked. No
-## message, no tooltip; the greyed-out button is the whole feedback. The
+## message; the greyed-out button is the whole feedback. The
 ## one other thing that blocks saving is a technical limit nobody could
 ## guess, and that is spelled out the moment it is crossed: pictures that
 ## together are too large to store.
