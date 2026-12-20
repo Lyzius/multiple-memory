@@ -11,6 +11,8 @@ class_name BoardView
 extends GridContainer
 
 signal card_pressed(board_position: int)
+## A card that already lies open was clicked.
+signal open_card_pressed(board_position: int)
 
 const CARD_GAP := 8
 ## Cards never get smaller than this; a board that still doesn't fit then
@@ -57,6 +59,7 @@ func build(card_count: int) -> void:
 		var view := MemoryCardView.new()
 		view.setup(i)
 		view.pressed.connect(func(): card_pressed.emit(i))
+		view.open_card_pressed.connect(func(): open_card_pressed.emit(i))
 		add_child(view)
 		_card_views[i] = view
 	_update_layout()
@@ -135,6 +138,11 @@ func remove_card(board_position: int) -> void:
 func restore_cards() -> void:
 	for view in _card_views.values():
 		view.restore()
+
+## Frames exactly these cards, in this color - [] for none.
+func set_outlined(positions: Array, color: Color = Color.WHITE) -> void:
+	for board_position in _card_views:
+		_card_views[board_position].set_outline(color if positions.has(board_position) else Color.TRANSPARENT)
 
 func _picture_for(content_type: String, content_ref: String) -> Texture2D:
 	if content_type != ContentRole.TYPE_IMAGE:

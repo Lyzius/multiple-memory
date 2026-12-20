@@ -21,6 +21,28 @@ func _initialize() -> void:
 	print("PASS" if ok else "FAIL: see above")
 	quit(0 if ok else 1)
 
+## A real click through the viewport, as a player would.
+func _click(at: Vector2) -> void:
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = at
+		event.global_position = at
+		root.push_input(event, true)
+	await process_frame
+
+func _press_tab(shift: bool = false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_TAB
+	event.pressed = true
+	event.shift_pressed = shift
+	root.push_input(event)
+	await process_frame
+
+func _outlined(board_view: BoardView, count: int) -> Array:
+	return range(count).filter(func(i: int) -> bool: return board_view.card_at(i).is_outlined())
+
 func _run() -> bool:
 	var ok := true
 
@@ -79,6 +101,22 @@ func _run() -> bool:
 		if setup_screen._player_rows[i]["color"].selected_index() != (first_color + i) % color_count:
 			print("FAIL: local player %d must get the color %d places after the start screen's" % [i + 1, i])
 			ok = false
+	# Tab goes from name to name, around at the end.
+	setup_screen._player_count_control.select(3)
+	await process_frame
+	var names: Array = setup_screen._player_rows.map(func(row): return row["name"])
+	names[0].grab_focus()
+	for expected in [1, 2, 0]:
+		await _press_tab()
+		if not names[expected].has_focus() or not names[expected].is_editing():
+			print("FAIL: Tab must lead to player %d's name, ready to type" % (expected + 1))
+			ok = false
+	await _press_tab(true)
+	if not names[2].has_focus():
+		print("FAIL: Shift+Tab must lead back")
+		ok = false
+	setup_screen._player_count_control.select(MemoryRules.MIN_PLAYERS)
+	await process_frame
 	# Labels on buttons sit a little lower, for every game (GameTheme).
 	var button_font: Font = start_button.get_theme_font("font")
 	if not (button_font is FontVariation) or (button_font as FontVariation).baseline_offset <= 0.0:
@@ -170,7 +208,13 @@ func _run() -> bool:
 	# The room's own, unfiltered state - what lies where, also face down.
 	var state: MemoryGameState = (main.session as LocalSession)._room.game_state
 
-	var first_card: MemoryCardView = board_view.card_at(0)
+	# A picture first, then (a miss) another group's text.
+	var first_position := -1
+	for card in state.cards:
+		if card.content_type == ContentRole.TYPE_IMAGE:
+			first_position = card.position
+			break
+	var first_card: MemoryCardView = board_view.card_at(first_position)
 	if first_card.text != "?":
 		print("FAIL: a freshly dealt card must start face down")
 		ok = false
@@ -187,12 +231,34 @@ func _run() -> bool:
 		print("FAIL: a revealed, unresolved card must not be clickable again this turn")
 		ok = false
 
+	# A second click enlarges an open picture to 2.5 times its size, all of
+	# it on screen; another one makes it small again.
+	var first_center: Vector2 = first_card.get_global_rect().get_center()
+	await _click(first_center)
+	var zoomed: MemoryCardView = game_screen._zoomed
+	if zoomed == null:
+		print("FAIL: a click on an open picture card must enlarge it")
+		return false
+	await create_timer(0.3).timeout
+	var zoomed_rect: Rect2 = zoomed.get_global_rect()
+	if absf(zoomed_rect.size.x - 2.5 * first_card.size.x) > 1.0 or absf(zoomed_rect.size.y - 2.5 * first_card.size.y) > 1.0 or not game_screen.get_global_rect().encloses(zoomed_rect):
+		print("FAIL: the enlarged card must be 2.5 x as large and on screen, is %s" % zoomed_rect)
+		ok = false
+	if zoomed.content_text() != first_card.content_text() or zoomed.picture() != first_card.picture():
+		print("FAIL: the enlarged card must show what the card shows")
+		ok = false
+	await _click(zoomed_rect.get_center())
+	await create_timer(0.3).timeout
+	if game_screen._zoomed != null or is_instance_valid(zoomed):
+		print("FAIL: a click on the enlarged card must make it small again")
+		ok = false
+
 	# Deliberately mismatch, to check the "last card stays visible for a
 	# moment" requirement: it must NOT snap back to hidden immediately.
-	var mismatch_group: String = state.cards[0].group_id
+	var mismatch_group: String = state.cards[first_position].group_id
 	var mismatch_position := -1
 	for card in state.cards:
-		if card.group_id != mismatch_group:
+		if card.group_id != mismatch_group and card.content_type == ContentRole.TYPE_TEXT:
 			mismatch_position = card.position
 			break
 	var second_card: MemoryCardView = board_view.card_at(mismatch_position)
@@ -203,7 +269,7 @@ func _run() -> bool:
 	# While the missed cards still lie open, the next player is not on
 	# yet: nothing else can be flipped, the bar still shows who missed.
 	for card in state.cards:
-		if card.position != 0 and card.position != mismatch_position:
+		if card.position != first_position and card.position != mismatch_position:
 			board_view.card_at(card.position).pressed.emit()
 			if card.state != MemoryCard.STATE_HIDDEN:
 				print("FAIL: no card may be flipped while a missed turn's cards still lie open")
@@ -217,7 +283,19 @@ func _run() -> bool:
 		print("FAIL: a missed pair must stay face-up right after the second flip, not snap back instantly")
 		ok = false
 
+	# Enlarged, a missed card stays open until it is small again.
+	await _click(second_card.get_global_rect().get_center())
+	if game_screen._zoomed != null:
+		print("FAIL: a text card must not be enlarged")
+		ok = false
+	await _click(first_card.get_global_rect().get_center())
 	await create_timer(MISS_REVEAL_WAIT).timeout
+	if game_screen._zoomed == null or first_card.is_hidden():
+		print("FAIL: an enlarged card must not flip back")
+		ok = false
+	else:
+		await _click(game_screen._zoomed.get_global_rect().get_center())
+	await create_timer(0.3).timeout
 	if first_card.text != "?" or second_card.text != "?":
 		print("FAIL: a missed pair must flip back face-down after the reveal delay")
 		ok = false
@@ -304,6 +382,30 @@ func _run() -> bool:
 		var result_lines: Array = game_screen.end_dialog.find_children("*", "RichTextLabel", true, false)
 		if result_lines.is_empty() or not (result_lines[0] as RichTextLabel).get_parsed_text().ends_with("Gruppen)"):
 			print("FAIL: a result line must read '1. Name (n Gruppen)'")
+			ok = false
+		# "Spielfeld ansehen": a click on a card frames its whole group in
+		# white, one on a player everything they found in their color.
+		var count: int = state.cards.size()
+		await _click(board_view.card_at(0).get_global_rect().get_center())
+		if not _outlined(board_view, count).is_empty():
+			print("FAIL: cards may only be framed while the board is looked at")
+			ok = false
+		game_screen.end_dialog.box.visible = false
+		await _click(board_view.card_at(0).get_global_rect().get_center())
+		var group: Array = positions_by_group[state.cards[0].group_id].duplicate()
+		group.sort()
+		if game_screen._zoomed != null or _outlined(board_view, count) != group:
+			print("FAIL: after the game a click on a card must frame its group (%s), not enlarge it; framed: %s" % [group, _outlined(board_view, count)])
+			ok = false
+		var boxes: Array = [player_bar.status_label_at(sweeper_index).get_parent(), player_bar.status_label_at(1 - sweeper_index).get_parent()]
+		await _click(boxes[0].get_global_rect().get_center())
+		var style: StyleBoxFlat = board_view.card_at(0)._outline.get_theme_stylebox("panel")
+		if _outlined(board_view, count).size() != count or style.border_color != game_screen.player_color(sweeper):
+			print("FAIL: a click on a player must frame all they found in their color")
+			ok = false
+		await _click(boxes[1].get_global_rect().get_center())
+		if not _outlined(board_view, count).is_empty():
+			print("FAIL: a player who found nothing has no cards to frame")
 			ok = false
 		game_screen.end_dialog._advance_button.pressed.emit()
 	if game_screen.end_dialog != null:

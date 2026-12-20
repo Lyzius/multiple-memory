@@ -160,6 +160,11 @@ func _rebuild_player_rows(count: int) -> void:
 		row.add_child(color_picker)
 		_player_names_box.add_child(row)
 		_player_rows.append({"name": name_field, "color": color_picker})
+	# Tab goes from name to name (and around), past the color buttons.
+	for i in range(count):
+		var name_field: LineEdit = _player_rows[i]["name"]
+		name_field.focus_next = name_field.get_path_to(_player_rows[(i + 1) % count]["name"])
+		name_field.focus_previous = name_field.get_path_to(_player_rows[(i - 1 + count) % count]["name"])
 
 func _is_stacked() -> bool:
 	return _columns.vertical

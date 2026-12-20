@@ -19,6 +19,9 @@
 class_name PlayerBar
 extends VBoxContainer
 
+## A player's entry was clicked; index in seating order.
+signal player_pressed(index: int)
+
 @export var max_per_row: int = 3
 @export var box_width: int = 140
 @export var box_separation: int = 48
@@ -50,8 +53,15 @@ func update(players: Array) -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_PASS
 		add_child(row)
 		for i in range(row_size):
-			row.add_child(_build_player_box(players[index]))
+			var box := _build_player_box(players[index])
+			box.gui_input.connect(_on_box_input.bind(index))
+			row.add_child(box)
 			index += 1
+
+func _on_box_input(event: InputEvent, index: int) -> void:
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+		player_pressed.emit(index)
 
 ## How many players go into each row. Beyond max_per_row they are split as
 ## evenly as possible across two rows, the first one getting the extra

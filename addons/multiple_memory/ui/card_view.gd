@@ -11,6 +11,10 @@
 class_name MemoryCardView
 extends Button
 
+## A click on a card that already lies open (`pressed` is only for the
+## ones face down).
+signal open_card_pressed
+
 const CARD_SIZE := Vector2(96, 96)
 ## Text on a card shrinks along with a card smaller than CARD_SIZE, down
 ## to this.
@@ -22,6 +26,9 @@ const BASE_FONT_SIZE := 16
 ## Room a text keeps to the card's edge, on a card of CARD_SIZE.
 const TEXT_MARGIN := 7
 const REMOVE_DURATION := 0.2
+const OUTLINE_WIDTH := 4
+## How far the outline reaches beyond the card, into the gap around it.
+const OUTLINE_OVERLAP := 2
 
 var board_position: int = -1
 
@@ -31,6 +38,11 @@ var _removed := false
 var _content: String = HIDDEN_TEXT
 var _edge: float = CARD_SIZE.x
 var _fade: Tween
+var _flip: Tween
+var _outline: Panel
+## The click going on began on the open card - the one that turned it over
+## does not count.
+var _open_click := false
 
 func _init() -> void:
 	custom_minimum_size = CARD_SIZE
@@ -49,6 +61,13 @@ func _init() -> void:
 	_picture.offset_right = -PICTURE_MARGIN
 	_picture.offset_bottom = -PICTURE_MARGIN
 	add_child(_picture)
+
+	_outline = Panel.new()
+	_outline.visible = false
+	_outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_outline.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, -OUTLINE_OVERLAP)
+	add_child(_outline)
+	gui_input.connect(_on_gui_input)
 
 	# The flip squashes the card around its own center, wherever the grid
 	# ends up placing it.
@@ -74,6 +93,43 @@ func setup(p_board_position: int) -> void:
 ## True while the card lies face down.
 func is_hidden() -> bool:
 	return _content == HIDDEN_TEXT
+
+## True while the card lies face up on the board.
+func is_open() -> bool:
+	return disabled and not _removed and not is_hidden()
+
+## A frame in this color around the card; a transparent one for none.
+func set_outline(color: Color) -> void:
+	_outline.visible = color.a > 0.0
+	var style := StyleBoxFlat.new()
+	style.draw_center = false
+	style.border_color = color
+	style.set_border_width_all(OUTLINE_WIDTH)
+	style.set_corner_radius_all(OUTLINE_WIDTH + OUTLINE_OVERLAP)
+	_outline.add_theme_stylebox_override("panel", style)
+
+func is_outlined() -> bool:
+	return _outline.visible
+
+## The same card, open, in another size - for looking at it closely.
+func enlarged_copy(edge: float) -> MemoryCardView:
+	var copy := MemoryCardView.new()
+	copy.setup(board_position)
+	copy.disabled = true
+	copy._content = _content
+	copy._picture.texture = _picture.texture
+	copy._edge = edge
+	copy.ready.connect(func(): copy.set_edge(edge))
+	return copy
+
+func _on_gui_input(event: InputEvent) -> void:
+	var click := event as InputEventMouseButton
+	if click == null or click.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if click.pressed:
+		_open_click = is_open()
+	elif _open_click and is_open() and Rect2(Vector2.ZERO, size).has_point(click.position):
+		open_card_pressed.emit()
 
 ## What the card says, as one line - `text` may show it on several, and
 ## in a smaller size, so that all of it fits.
@@ -120,9 +176,10 @@ func remove() -> void:
 	_fade_to(0.0)
 
 ## Puts a removed card back in its place, face up as it was found - for
-## looking at the whole board once the game is over. It stays unclickable.
+## looking at the whole board once the game is over.
 func restore() -> void:
 	_removed = false
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	_fade_to(1.0)
 
 func _fade_to(alpha: float) -> void:
@@ -132,7 +189,10 @@ func _fade_to(alpha: float) -> void:
 	_fade.tween_property(self, "modulate:a", alpha, REMOVE_DURATION)
 
 func _flip_to(new_text: String, new_picture: Texture2D, make_disabled: bool) -> void:
+	if _flip != null:
+		_flip.kill()
 	var tween := create_tween()
+	_flip = tween
 	tween.tween_property(self, "scale:x", 0.05, FLIP_HALF_DURATION)
 	tween.tween_callback(func() -> void:
 		_show_text(new_text)

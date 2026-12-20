@@ -151,6 +151,10 @@ func _init() -> void:
 			(child as Control).item_rect_changed.connect(_place_end_dialog)
 	)
 
+## The game is over and the result is out of the way: "Spielfeld ansehen".
+func is_viewing_board() -> bool:
+	return end_dialog != null and not end_dialog.box.visible
+
 ## Replaces any dialog already showing. Parameters are EndGameDialog.setup()'s.
 ## The dialog covers the board; "Spielfeld ansehen" in it hides it again so
 ## the final board can be looked at, "Ergebnis anzeigen" brings it back.
