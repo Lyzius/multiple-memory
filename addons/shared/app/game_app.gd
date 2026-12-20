@@ -66,6 +66,8 @@ func _ready() -> void:
 	# One UI for every screen shape, upright phones included.
 	add_child(ContentScaler.new())
 	GameTheme.apply(get_window())
+	# Before any screen: it looks after every input field added from here on.
+	add_child(TouchKeyboard.new())
 	_configure()
 	if title_text == "":
 		title_text = module.name

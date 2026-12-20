@@ -57,6 +57,9 @@ var server := GameServer.new(GameServer.rooms_of(ColorPartyGame.new()), GameServ
   Ablauf der Wartezeit (`GameServer.Afk`): ein Zug nach Wahl des Spiels
   (`AUTO_PLAY`) oder überspringen (`SKIP_TURN`). Die Spielerleiste zeigt
   den Countdown.
+* **Bildschirmtastatur** (`TouchKeyboard`) - auf Handy und Tablet im Browser
+  öffnet ein Tipp in ein Eingabefeld die Tastatur des Geräts; der Bildschirm
+  rückt so weit hoch, dass das Feld und das darunter sichtbar bleiben.
 * **Lokalmodus** (App schaltet ihn ein) - alle an einem Gerät: Setup mit
   Spielerzahl, Namen und Farben, die Einstellungen der App darunter. Der
   Raum des Spiels läuft dann direkt auf dem Gerät (`LocalSession`), mit
